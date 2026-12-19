@@ -381,12 +381,12 @@ const ACT = {
   advise() { advise(); }, advgoal() { sheet('想買哪一個?', `<div class="plain">${UPS.filter(u => g.visible(u) && S.up[u.id] < u.max).map(u => `<button data-a="advpick" data-id="${u.id}">${esc(u.name)}</button>`).join('')}</div><div class="acts"><button class="btn alt" data-a="advise">讓顧問決定</button></div>`); }, advpick(d) { advise(d.id); },
   advbuy() { let n = 0; for (const id of rep ? rep.buy : []) if (g.buy(id)) n++; save(); items(); goal(); scene.n = 0; sug(); if (S.won && rep.buy.includes('fest')) return party(); toast(`買了 ${n} 項升級`); advise(); },
   advcode() {
-    const busy = g.drones.filter(d => d.run && d.run.pi !== rep.pi).length >= g.count;
-    sheet('顧問的程式', `<p>${Advisor.explain(rep.best.o).map(x => esc(L_(x))).join('')}</p>${codeBox(Langs.advice(rep.best.src, lang()))}${busy ? '<p class="fine">無人機都在忙,執行前要先停止其中一支。</p>' : ''}<div class="acts"><button class="btn hot" data-a="advrun">${rep.team ? `用 ${rep.team.src.length + 1} 台無人機執行` : '開新分頁並執行'}</button><button class="btn alt" data-a="advopen">只開分頁</button><button class="btn alt" data-a="advback">上一頁</button></div>`);
+    const busy = g.drones.filter(d => d.run && d.run.pi !== rep.pi && !Advisor.mate(S.progs[d.run.pi])).length >= g.count, x = rep.team || rep.best;
+    sheet('顧問的程式', `<p>${Advisor.explain(x.o).map(x => esc(L_(x))).join('')}</p>${codeBox(Langs.advice(x.src, lang()))}${busy ? '<p class="fine">無人機都在忙,執行前要先停止其中一支。</p>' : ''}<div class="acts"><button class="btn hot" data-a="advrun">${rep.team ? `用 ${rep.team.n} 台無人機執行` : '開新分頁並執行'}</button><button class="btn alt" data-a="advopen">只開分頁</button><button class="btn alt" data-a="advback">上一頁</button></div>`);
   },
-  advback() { advSheet(); }, advopen() { const k = advTab('顧問', rep.best.src); if (k < 0) return; S.cur = k; close(); show('farm'); loadProg(); save(); },
+  advback() { advSheet(); }, advopen() { const k = advTab('顧問', (rep.team || rep.best).src); if (k < 0) return; S.cur = k; close(); show('farm'); loadProg(); save(); },
   advrun() {
-    const team = rep.team ? rep.team.src : [], was = rep.pi, k = advTab('顧問', rep.best.src); if (k < 0) return; if (k !== was) g.stop(was);
+    const team = rep.team && rep.team.tabs || [], was = rep.pi; S.progs.forEach((p, i) => { if (Advisor.mate(p)) g.stop(i); }); const k = advTab('顧問', (rep.team || rep.best).src); if (k < 0) return; if (k !== was) g.stop(was);
     team.forEach((s, i) => { const t = advTab('顧問 ' + (i + 2), s); if (t >= 0) g.start(t); }); S.cur = k; close(); show('farm'); loadProg(); launch(false);
   },
   lang() { langSheet(); },
@@ -468,13 +468,12 @@ function advSheet() {
   if (u) h += `<div class="have">${Object.keys(r.cost).map(k => { const a = Math.max(0, r.cost[k] - (r.need[k] || 0)); return `<div><img src="${icons[k]}" alt="${CROPS[k].zh}"><s><i style="width:${Math.min(100, a / r.cost[k] * 100)}%"></i></s><span>${fmt(a)} / ${fmt(r.cost[k])}</span></div>`; }).join('')}</div>`;
   if (r.ready) h += '<p><b>材料已經夠了,可以去買。</b></p>';
   if (r.best) {
-    const good = r.cur && r.cur.t <= r.best.t * 1.15, top = Math.max(r.best.t, r.cur ? r.cur.t < Infinity ? r.cur.t : r.best.t * 4 : 0, 1), bar = (n, t, c) => `<div class="${c}${t === Infinity ? ' no' : ''}"><span>${n}</span><i style="width:${t === Infinity ? 100 : Math.max(3, Math.min(1, t / Math.min(top, r.best.t * 12)) * 100)}%"></i><u>${t === Infinity ? '照這樣湊不齊' : mins(t)}</u></div>`;
-    h += `<h4>多久能湊齊</h4><div class="race">${r.cur ? bar('你的程式', r.cur.err ? Infinity : r.cur.t, 'me') : ''}${bar('顧問的種法', r.best.t, '')}</div>`;
+    const fast = r.team ? r.team.t : r.best.t, good = r.cur && r.cur.t <= fast * 1.15, top = Math.max(r.best.t, r.cur ? r.cur.t < Infinity ? r.cur.t : r.best.t * 4 : 0, 1), bar = (n, t, c) => `<div class="${c}${t === Infinity ? ' no' : ''}"><span>${n}</span><i style="width:${t === Infinity ? 100 : Math.max(3, Math.min(1, t / Math.min(top, r.best.t * 12)) * 100)}%"></i><u>${t === Infinity ? '照這樣湊不齊' : mins(t)}</u></div>`;
+    h += `<h4>多久能湊齊</h4><div class="race">${r.cur ? bar('你的程式', r.cur.err ? Infinity : r.cur.t, 'me') : ''}${bar(r.team ? '一台' : '顧問的種法', r.best.t, r.team ? 'solo' : '')}${r.team ? bar(`${r.team.n} 台一起`, r.team.t, '') : ''}</div>`;
     if (r.cur && r.cur.err) h += `<p><b>你的程式現在不能執行:</b>${esc(r.cur.err.title)}</p>`;
     if (good) h += '<p><b>你的程式已經和顧問差不多快,繼續用它就好。</b></p>';
     if (r.tips.length && !good) h += `<h4>你的程式可以這樣改</h4><ul class="tips">${r.tips.map(x => `<li><b>${esc(x.t)}</b>${esc(L_(x.h))} ${link(x.ref)}</li>`).join('')}</ul>`;
-    if (!good || !r.cur) h += `<h4>顧問的種法</h4>${Advisor.explain(r.best.o).map(x => `<p>${esc(L_(x))}</p>`).join('')}`;
-    if (r.team) h += `<p>還有 ${r.team.src.length} 台無人機閒著。一起做的話,${mins(r.team.t)}就能湊齊。</p>`;
+    if (!good || !r.cur) h += `<h4>顧問的種法</h4>${Advisor.explain((r.team || r.best).o).map(x => `<p>${esc(L_(x))}</p>`).join('')}${r.team ? `<p><b>${r.team.tabs ? `${r.team.n} 台無人機各跑一支程式,分頭巡田。` : `一支程式指揮 ${r.team.n} 台無人機同時工作。`}</b></p>` : ''}`;
     h += `<div class="acts"><button class="btn ${good ? 'alt' : 'hot'}" data-a="advcode">看顧問的程式</button>${u ? '<button class="btn alt" data-a="advgoal">換一個目標</button>' : ''}</div>`;
   } else if (u) h += `<div class="acts"><button class="btn hot" data-a="goup">去升級</button><button class="btn alt" data-a="advgoal">換一個目標</button></div>`;
   sheet('農場顧問', h);

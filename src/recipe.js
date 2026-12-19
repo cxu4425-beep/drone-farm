@@ -31,8 +31,26 @@ function build(o) {
   return `while True:\n    for i in range(get_size()):\n${ind(body, 2)}\n    move(Right)`;
 }
 
+/* 一支程式指揮整隊。種法和 build(o) 一樣,只是把工作分給閒著的無人機。
+   積木的「新指令」不能帶資料,所以每台幫手各寫一個;分批種的種法(鳳梨、茶葉)積木做不到,傳回 null。 */
+function crew(o, bk, n) {
+  const one = build(o);
+  if (o.style !== 'batch') {
+    if (bk) return `def 巡田():\n${ind(one, 1)}\n\n` + Array.from({ length: n }, (_, i) => `def 幫手${i + 1}():\n    for i in range(get_size()${i ? ' * ' + (i + 1) : ''} // ${n + 1}):\n        move(Right)\n    巡田()\n\n`).join('') + Array.from({ length: n }, (_, i) => `spawn(幫手${i + 1})\n`).join('') + '巡田()';
+    return `# 每一台都先往右錯開,再各自巡田\ndef work(start):\n    for i in range(start):\n        move(Right)\n${ind(one, 1)}\n\nteam = get_idle() + 1\nfor k in range(1, team):\n    spawn(work, k * get_size() // team)\nwork(0)`;
+  }
+  if (bk) return null;
+  const C = NAME(o.main), tea = o.main === 'tea', water = o.water ? '\nif get_water() < 0.5:\n    water()' : '', go = 'while get_x() != x:\n    move(Right)\n', row = b => `for i in range(get_size()):\n${ind(b, 1)}\n    move(Up)`;
+  const give = (f, a) => `for x in range(get_size()):\n    if not spawn(${f}, ${a}):\n        ${f}(${a})`;
+  const sow = go + row(`if get_crop() != ${C} and can_harvest():\n    harvest()\nif get_crop() == None or get_crop() == Grass:\n${ind(choose(o), 1)}\n${ind(SOW, 1)}${water}`);
+  const reap = go + row(tea ? 'if get_crop() == Tea and measure() == smell:\n    harvest()' : 'if can_harvest() and (turn == 1 or (x + get_y()) % 2 == 0):\n    harvest()');
+  const wait = `left = 1\nwhile left > 0:\n    left = 0\n${ind(sweep(`if get_crop() == ${C} and not can_harvest():\n    left += 1`), 1)}`;
+  const cut = tea ? `smell = 9\nwhile smell > 0:\n${ind(give('reap', 'x, smell'), 1)}\n    wait_all()\n    smell -= 1` : `for turn in range(2):\n${ind(give('reap', 'x, turn'), 1)}\n    wait_all()`;
+  return `# 種第 x 直排\ndef sow(x):\n${ind(sow, 1)}\n\n# 採第 x 直排\ndef reap(x, ${tea ? 'smell' : 'turn'}):\n${ind(reap, 1)}\n\nwhile True:\n${ind([give('sow', 'x'), 'wait_all()', wait, cut].join('\n'), 1)}`;
+}
+
 // 積木模式用中文的變數名稱
 const local = s => s.replace(/\bcrop\b/g, '作物').replace(/\bleft\b/g, '還沒熟').replace(/\bsmell\b/g, '香氣');
-const api = { build, local };
+const api = { build, crew, local };
 if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.Recipe = api;
 })(typeof self !== 'undefined' ? self : this);

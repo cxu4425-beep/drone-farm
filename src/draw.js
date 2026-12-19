@@ -86,7 +86,8 @@ class Scene {
   }
   layout() {
     const n = this.g.size; if (this.n === n) return; this.n = n;
-    this.p = Math.floor(Math.min(this.w - 44, this.h - 40) / n); const L = this.p * n;
+    this.p = Math.floor(Math.min(this.w - 44, this.h - 40, 190 * n) / n); const L = this.p * n; // 一格最大 190,大螢幕上的小農田才不會被放得太大
+    this.u = Math.max(1, Math.min(2, this.p / 95)); // 邊框和文字跟著格子放大
     this.ox = Math.round((this.w - L) / 2) + 4; this.oy = Math.round((this.h - L) / 2) - 4; this.back();
   }
   // 背景:從空中看的梯田,等高線一圈一圈
@@ -101,14 +102,14 @@ class Scene {
       c.closePath(); c.fillStyle = cols[k % 4]; c.fill(); c.lineJoin = 'round'; c.strokeStyle = '#4d9440'; c.lineWidth = 6; c.stroke(); c.strokeStyle = '#7dbb55'; c.lineWidth = 3; c.stroke();
     }
     c.fillStyle = '#4f9e4acc'; for (let y = 6, r = 0; y < h; y += 13, r++) for (let x = (r % 2) * 7 + 4; x < w; x += 15) { c.fillRect(x, y, 1.6, 5); c.fillRect(x + 2.4, y + 1, 1.4, 4); }
-    const L = this.p * this.n, e = 9; c.fillStyle = '#35702f'; c.beginPath(); c.roundRect(this.ox - e, this.oy - e + 5, L + e * 2, L + e * 2, 9); c.fill();
+    const L = this.p * this.n, u = this.u, e = 9 * u; c.fillStyle = '#35702f'; c.beginPath(); c.roundRect(this.ox - e, this.oy - e + 5, L + e * 2, L + e * 2, 9); c.fill();
     c.fillStyle = '#5da343'; c.beginPath(); c.roundRect(this.ox - e, this.oy - e, L + e * 2, L + e * 2, 9); c.fill();
     // 座標
-    c.font = '700 11px system-ui,sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillStyle = '#14296b';
-    for (let i = 0; i < this.n; i++) { c.fillText(i, this.ox + (i + .5) * this.p, this.oy + L + e + 9); c.fillText(i, this.ox - e - 8, this.oy + L - (i + .5) * this.p); }
+    c.font = `700 ${11 * u}px system-ui,sans-serif`; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillStyle = '#14296b';
+    for (let i = 0; i < this.n; i++) { c.fillText(i, this.ox + (i + .5) * this.p, this.oy + L + e + 9 * u); c.fillText(i, this.ox - e - 8 * u, this.oy + L - (i + .5) * this.p); }
   }
   pos(x, y) { return [this.ox + (x + .5) * this.p, this.oy + (this.n - y - .5) * this.p]; }
-  burst(d, col, n, up = 1) { if (this.parts.length > 90) return; const [x, y] = this.pos(d.x, d.y); for (let i = 0; i < n; i++) this.parts.push({ x: x + (Math.random() - .5) * this.p * .5, y, vx: (Math.random() - .5) * 70, vy: -(30 + Math.random() * 70) * up, l: .5 + Math.random() * .25, c: col, r: 1.5 + Math.random() * 2 }); }
+  burst(d, col, n, up = 1) { if (this.parts.length > 90) return; const [x, y] = this.pos(d.x, d.y); for (let i = 0; i < n; i++) this.parts.push({ x: x + (Math.random() - .5) * this.p * .5, y, vx: (Math.random() - .5) * 70 * this.u, vy: -(30 + Math.random() * 70) * up * this.u, l: .5 + Math.random() * .25, c: col, r: (1.5 + Math.random() * 2) * this.u }); }
   float(d, s, col) { if (this.txt.length > 14) this.txt.shift(); const [x, y] = this.pos(d.x, d.y); this.txt.push({ x, y: y - this.p * .3, s, l: .9, c: col }); }
   draw(dt) {
     if (!this.w) return; this.layout(); this.t += dt;
@@ -127,15 +128,15 @@ class Scene {
     }
     g.drones.forEach((r, i) => {
       if (i >= g.count) return; const k = r.act === 'move' ? r.t : 1, x = r.fx + (r.x - r.fx) * k, y = r.fy + (r.y - r.fy) * k;
-      const [X, Y] = this.pos(r.act === 'move' ? x : r.x, r.act === 'move' ? y : r.y), S = Math.max(30, Math.min(64, p * .82));
-      const dip = r.run && ['harvest', 'plant', 'till'].includes(r.act) ? Math.sin(Math.PI * r.t) * .6 : 0, bob = this.calm ? 0 : Math.sin(t * 3 + i * 2) * 1.5;
-      const off = g.count > 1 ? (i - (g.count - 1) / 2) * 4 : 0;
+      const [X, Y] = this.pos(r.act === 'move' ? x : r.x, r.act === 'move' ? y : r.y), S = Math.max(30, Math.min(p * .82, p * .56 + 20)); // 大小跟著格子走
+      const dip = r.run && ['harvest', 'plant', 'till'].includes(r.act) ? Math.sin(Math.PI * r.t) * .6 : 0, bob = this.calm ? 0 : Math.sin(t * 3 + i * 2) * 1.5 * this.u;
+      const off = g.count > 1 ? (i - (g.count - 1) / 2) * 4 * this.u : 0;
       drone(c, X + off, Y - 2, S, DRONES[i], r.run ? t : t * .25, S * .42 * (1 - dip) + bob, r.run && r.act === 'move' && r.t < 1 ? (r.x - r.fx) * .16 : 0);
     });
-    for (const q of this.parts) { q.l -= dt; q.vy += 260 * dt; q.x += q.vx * dt; q.y += q.vy * dt; c.globalAlpha = Math.max(0, Math.min(1, q.l * 3)); c.fillStyle = q.c; c.beginPath(); c.arc(q.x, q.y, q.r, 0, TAU); c.fill(); }
+    for (const q of this.parts) { q.l -= dt; q.vy += 260 * this.u * dt; q.x += q.vx * dt; q.y += q.vy * dt; c.globalAlpha = Math.max(0, Math.min(1, q.l * 3)); c.fillStyle = q.c; c.beginPath(); c.arc(q.x, q.y, q.r, 0, TAU); c.fill(); }
     this.parts = this.parts.filter(q => q.l > 0);
     c.textAlign = 'center'; c.textBaseline = 'middle'; c.lineJoin = 'round';
-    for (const q of this.txt) { q.l -= dt; q.y -= 34 * dt; c.globalAlpha = Math.max(0, Math.min(1, q.l * 2.5)); c.font = '900 17px system-ui,sans-serif'; c.lineWidth = 4; c.strokeStyle = '#14296b'; c.strokeText(q.s, q.x, q.y); c.fillStyle = q.c; c.fillText(q.s, q.x, q.y); }
+    for (const q of this.txt) { q.l -= dt; q.y -= 34 * this.u * dt; c.globalAlpha = Math.max(0, Math.min(1, q.l * 2.5)); c.font = `900 ${17 * this.u}px system-ui,sans-serif`; c.lineWidth = 4 * this.u; c.strokeStyle = '#14296b'; c.strokeText(q.s, q.x, q.y); c.fillStyle = q.c; c.fillText(q.s, q.x, q.y); }
     this.txt = this.txt.filter(q => q.l > 0); c.globalAlpha = 1;
   }
 }

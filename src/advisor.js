@@ -4,7 +4,7 @@
 'use strict';
 const node = typeof module !== 'undefined' && module.exports;
 const { Game, ITEMS, CROPS, UPS, UP } = node ? require('./game.js') : root.Core;
-const { build } = node ? require('./recipe.js') : root.Recipe;
+const { build, crew } = node ? require('./recipe.js') : root.Recipe;
 const NAME = id => CROPS[id].name, ZH = id => CROPS[id].zh;
 const PRICE = { grass: 1, rice: 1.2, sweet: 1.5, pine: 2, tea: 3 }; // 湊一份材料大約要花的力氣
 const DAY = 24 * 3600, DT = .1;
@@ -42,6 +42,7 @@ class Sim extends Game {
     return r;
   }
 }
+const mate = p => !!p.adv && p.adv === p.src && /^顧問 \d$/.test(p.name); // 舊版顧問開的分工分頁,會被新的建議取代
 const clone = g => { const S = JSON.parse(JSON.stringify(g.S)); S.mission = 99; return S; };
 // g 是真正的遊戲;S 是(可能已經先買了升級的)複本狀態。src 換成要試的程式,其他正在執行的程式照跑
 function boot(g, S0, pi, src, lang, mates) {
@@ -50,7 +51,7 @@ function boot(g, S0, pi, src, lang, mates) {
   const s = new Sim(S, { harvest(d, id, got) { if (d.run && d.run.pi === pi && w.on) { if (!got) w.raw++; else { const c = w.cut[id] = w.cut[id] || { n: 0, sum: 0 }; c.n++; c.sum += got; if (S.stat.time - w.t0 > 60) w.late[id] = (w.late[id] || 0) + 1; } } }, end(p, e, done) { if (p === pi) { w.err = e; w.ended = !!done; } } });
   s.watch = w; w.on = true; g.drones.forEach((d, i) => { s.drones[i].x = d.x % s.size; s.drones[i].y = d.y % s.size; });
   const r = s.start(pi); if (r.error) { w.err = r.error; return { s, S, w }; }
-  for (const d of g.drones) if (d.run && !d.run.up && d.run.pi !== pi && S.progs[d.run.pi]) s.start(d.run.pi);
+  for (const d of g.drones) if (d.run && !d.run.up && d.run.pi !== pi && S.progs[d.run.pi] && !mate(S.progs[d.run.pi])) s.start(d.run.pi);
   for (const m of mates || []) { S.progs.push({ name: '', src: m, lang: 'py' }); s.start(S.progs.length - 1); }
   return { s, S, w };
 }
@@ -117,7 +118,7 @@ function* plan(g, pi, goalId) {
   if (!goal) for (;;) { goal = pickGoal(v); if (!goal || !v.canBuy(goal) || buy.length >= 8) break; buy.push(goal.id); v.buy(goal.id); }
   S.mission = 99;
   const rep = { buy, goal: goal ? goal.id : null, cost: null, need: {}, best: null, cur: null, tips: [], idle: 0 };
-  rep.idle = g.count - g.drones.filter(d => d.run).length - (g.runOf(pi) ? 0 : 1);
+  rep.idle = g.count - 1 - g.drones.filter(d => d.run && d.run.pi !== pi && !mate(g.S.progs[d.run.pi])).length; // 除了這支程式本身,還能用幾台
   if (goal && v.canBuy(goal)) { rep.cost = v.costOf(goal); rep.ready = true; return rep; }
   const cost = goal ? v.costOf(goal) : { grass: 1e6, rice: 1e6, sweet: 1e6, pine: 1e6, tea: 1e6 }; rep.cost = cost; rep.need = missing(S, cost);
   const list = candidates(S, cost), total = list.length + 1; let best = null;
@@ -128,8 +129,15 @@ function* plan(g, pi, goalId) {
   }
   rep.best = best && { src: best.src, t: best.t, o: best.o, id: best.id };
   if (best && rep.idle > 0 && best.t > 20) { // 閒著的無人機一起做會不會更快
-    const src = mates(best.src, rep.idle), it = race(boot(g, S, pi, best.src, 'py', src), cost, best.t); let r; while (!(r = it.next()).done) yield (list.length + .1) / total;
-    if (r.value.t < best.t * .88) rep.team = { t: r.value.t, src };
+    const bk = !!me && me.lang === 'bk'; let t = best.t * .88;
+    for (const c of list) { // 一台時最快的種法,整隊一起做不一定最快,所以每一種都試
+      const src = crew(c.o, bk, rep.idle); if (!src) continue; const it = race(boot(g, S, pi, src, 'py'), cost, t); let r; while (!(r = it.next()).done) yield (list.length + .1) / total;
+      if (r.value.t < t) { t = r.value.t; rep.team = { t, src, o: c.o, id: c.id, n: rep.idle + 1 }; }
+    }
+    if (bk && best.o.style === 'batch') { // 積木做不到的種法:每台一個分頁
+      const src = mates(best.src, rep.idle), it = race(boot(g, S, pi, best.src, 'py', src), cost, t); let r; while (!(r = it.next()).done) yield (list.length + .1) / total;
+      if (r.value.t < t) rep.team = { t: r.value.t, src: best.src, tabs: src, o: best.o, id: best.id, n: rep.idle + 1 };
+    }
   }
   if (me && me.src.trim()) {
     const b = boot(g, S, pi, me.src, me.lang); let r = { t: Infinity, why: 'err' }, seen = null;
@@ -137,6 +145,7 @@ function* plan(g, pi, goalId) {
     if (seen) { b.w.seenN = seen.size; b.w.seenAll = seen.size >= b.s.size * b.s.size * .9; }
     rep.cur = { t: r.t, why: r.why || null, err: b.w.err || null, running: !!g.runOf(pi) };
     rep.tips = diagnose(g, S, b, best, rep.need, cost);
+    if (rep.team && !b.w.err && !b.w.n.spawn && !b.w.ended) { rep.tips.unshift({ w: 99, t: `還有 ${rep.idle} 台無人機閒著`, h: '用 spawn() 派它們出去,好幾台同時工作會快很多。', ref: 'r_team' }); rep.tips.length = Math.min(3, rep.tips.length); }
   }
   return rep;
 }
@@ -149,6 +158,6 @@ function glance(g, rate, span) {
   return bad.length ? { k: 'lack' + u.id + bad.join(), t: `「${u.name}」還缺${bad.map(ZH).join('、')}` } : null;
 }
 
-const api = { plan, explain, mates, build, candidates, targets, pickGoal, missing, glance };
+const api = { plan, explain, mates, crew, mate, build, candidates, targets, pickGoal, missing, glance };
 if (node) module.exports = api; else root.Advisor = api;
 })(typeof self !== 'undefined' ? self : this);
