@@ -1,0 +1,6 @@
+# 簽章金鑰和密碼:絕對不能上傳。弄丟的話,舊版就無法直接更新
+*.keystore
+*.local.json
+dist/
+.claude/
+.playwright-mcp/

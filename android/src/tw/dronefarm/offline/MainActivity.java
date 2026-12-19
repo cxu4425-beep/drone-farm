@@ -1,0 +1,114 @@
+package tw.dronefarm.offline;
+
+import android.app.Activity;
+import android.content.Intent;
+import android.content.pm.PackageInfo;
+import android.os.Bundle;
+import android.webkit.JavascriptInterface;
+import android.webkit.WebSettings;
+import android.webkit.WebView;
+import java.io.File;
+import org.json.JSONObject;
+
+/** 顯示 assets 裡的遊戲頁面,並幫它檢查、下載和安裝新版。頁面本身不能連線。 */
+public class MainActivity extends Activity {
+    private WebView web;
+    private volatile boolean busy;
+
+    @Override
+    protected void onCreate(Bundle state) {
+        super.onCreate(state);
+        web = new WebView(this);
+        web.setBackgroundColor(0xFFF4F8F6);
+        web.setOverScrollMode(WebView.OVER_SCROLL_NEVER);
+        WebSettings s = web.getSettings();
+        s.setJavaScriptEnabled(true);
+        s.setDomStorageEnabled(true); // 存檔
+        s.setBlockNetworkLoads(true);
+        s.setTextZoom(100);
+        web.addJavascriptInterface(new Updater(), "Updater");
+        setContentView(web);
+        web.loadUrl("file:///android_asset/index.html");
+    }
+
+    /** 遊戲頁面可以使用的功能。結果用 window.onUpdater(種類, 內容) 傳回去。 */
+    private class Updater {
+        @JavascriptInterface
+        public void check() {
+            run(() -> tell("info", Net.latest()));
+        }
+
+        @JavascriptInterface
+        public void install(String name, String sha256, double size) {
+            run(() -> {
+                File f = ApkProvider.file(MainActivity.this);
+                Net.apk(name, sha256, (long) size, f, p -> tell("progress", String.valueOf(p)));
+                PackageInfo a = getPackageManager().getPackageArchiveInfo(f.getPath(), 0);
+                PackageInfo me = getPackageManager().getPackageInfo(getPackageName(), 0);
+                if (a == null || !getPackageName().equals(a.packageName) || a.versionCode <= me.versionCode) {
+                    f.delete();
+                    throw new Exception("unexpected package");
+                }
+                // 由系統的安裝程式接手。它會再確認新版和舊版是同一個簽章
+                runOnUiThread(() -> {
+                    try {
+                        startActivity(new Intent(Intent.ACTION_VIEW).setDataAndType(ApkProvider.URI, ApkProvider.MIME).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK));
+                        tell("ready", "");
+                    } catch (RuntimeException e) {
+                        tell("error", String.valueOf(e.getMessage()));
+                    }
+                });
+            });
+        }
+    }
+
+    private interface Job { void go() throws Exception; }
+
+    private void run(Job j) {
+        synchronized (this) {
+            if (busy) return;
+            busy = true;
+        }
+        new Thread(() -> {
+            try {
+                j.go();
+            } catch (Exception e) {
+                tell("error", String.valueOf(e.getMessage()));
+            } finally {
+                busy = false;
+            }
+        }).start();
+    }
+
+    private void tell(String kind, String text) {
+        runOnUiThread(() -> {
+            if (!isDestroyed()) web.evaluateJavascript("window.onUpdater && onUpdater(" + JSONObject.quote(kind) + "," + JSONObject.quote(text) + ")", null);
+        });
+    }
+
+    @Override
+    protected void onPause() {
+        web.onPause();
+        super.onPause();
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        web.onResume();
+    }
+
+    @Override
+    protected void onDestroy() {
+        web.destroy();
+        super.onDestroy();
+    }
+
+    /** 返回鍵:先關閉面板、回到農田,最後才離開遊戲。 */
+    @Override
+    public void onBackPressed() {
+        web.evaluateJavascript("window.onBack ? onBack() : false", r -> {
+            if (!"true".equals(r)) moveTaskToBack(true);
+        });
+    }
+}

@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="sack">#F4F8F6</color>
+    <style name="Farm" parent="@android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@color/sack</item>
+        <item name="android:statusBarColor">@color/sack</item>
+        <item name="android:navigationBarColor">@color/sack</item>
+        <item name="android:windowLightStatusBar">true</item>
+    </style>
+</resources>
