@@ -5,3 +5,5 @@ dist/
 .claude/
 .playwright-mcp/
 windows/lib/
+# Firebase 的識別資料。不是密碼,但不放進公開的原始碼,避免被機器人抓去濫用
+cloud.json

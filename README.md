@@ -41,7 +41,7 @@ node release.js              # 測試、打包並發布新版
 
 ## 帳號與同步
 
-帳號用 Firebase Authentication,進度存在 Cloud Firestore。根目錄的 `cloud.json` 寫著 `{ "key": "…", "project": "…" }`,沒有這個檔案時,遊戲就沒有帳號功能。這兩個值是公開的識別資料,不是密碼,權限由 [firebase/firestore.rules](firebase/firestore.rules) 控管:每個人只能讀寫自己的存檔。
+帳號用 Firebase Authentication,進度存在 Cloud Firestore。根目錄的 `cloud.json` 寫著 `{ "key": "…", "project": "…" }`,沒有這個檔案時,遊戲就沒有帳號功能。它不會上傳到這裡,要自己留著。這兩個值是公開的識別資料,不是密碼,權限由 [firebase/firestore.rules](firebase/firestore.rules) 控管:每個人只能讀寫自己的存檔。
 
 `node test/cloud.js` 用假的 Firebase 測試同步。
 

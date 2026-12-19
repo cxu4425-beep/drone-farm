@@ -10,6 +10,7 @@ const step = f => new Promise((ok, no) => { const p = spawn(process.execPath, [a
 const url = (at, f) => `https://github.com/${REPO}/releases/${at}/${f}`, info = async at => (await fetch(url(at, 'version.json'))).json();
 
 (async () => {
+  if (!fs.existsSync(at('cloud.json'))) throw new Error('找不到 cloud.json,做出來的版本會沒有帳號功能。內容見 README');
   if (!dry) {
     if (out('git', 'status', '--porcelain')) throw new Error('還有沒 commit 的修改');
     const tags = JSON.parse(out('gh', 'release', 'list', '--repo', REPO, '--limit', '1000', '--json', 'tagName')).map(t => t.tagName); if (tags.includes(tag)) throw new Error(tag + ' 已經發布過了,先在 changelog.json 加上新版本');
