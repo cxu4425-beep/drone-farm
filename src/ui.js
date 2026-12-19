@@ -377,7 +377,7 @@ const ACT = {
     sheet('設定', `<button class="set" data-a="simple"><span>簡單模式<br><small>不用打字,用積木拼出程式</small></span><span>${isB() ? '開' : '關'}</span></button><button class="set" data-a="sound"><span>音效</span><span>${S.sound ? '開' : '關'}</span></button><button class="set" data-a="lang"><span>程式語言<br><small>每支程式可以用不同的語言</small></span><span>${LG[lang()].name}</span></button><button class="set" data-a="log"><span>執行紀錄<br><small>程式說的話和無人機的提醒</small></span></button><button class="set" data-a="backup"><span>備份與還原<br><small>換手機時,用文字搬移進度</small></span></button><button class="set" data-a="reset"><span style="color:var(--red)">重新開始</span></button><h4>這一版(${CHANGES[0].name})更新了什麼</h4>${notes(CHANGES[0])}<div class="acts">${window.Updater ? '<button class="btn alt" data-a="checkup">檢查更新</button>' : ''}<button class="btn alt" data-a="oldnotes">之前的更新</button></div>${canSave ? '' : '<p><b style="color:var(--red)">這個瀏覽器不允許存檔,關閉後進度會消失。請先用「備份與還原」保存。</b></p>'}`);
   },
   oldnotes() { sheet('之前的更新', CHANGES.slice(1).map(c => `<h4>${esc(c.name)} 版</h4>${notes(c)}`).join('') + '<div class="acts"><button class="btn alt" data-a="settings">回到設定</button></div>'); },
-  checkup() { checkUpdate(true); }, update() { runUpdate(); },
+  checkup() { checkUpdate(true); }, update() { runUpdate(); }, allow() { Updater.allow(); }, webdl() { save(); Updater.browser(updSheet.u.name); },
   simple() { ACT.setlang({ l: isB() ? Langs.valid(S.text) : 'bk' }); show('farm'); },
   undo() { if (B.free()) B.undo(); }, big() { document.body.classList.toggle('big'); scene.resize(); },
   sound() { S.sound = !S.sound; ACT.settings(); beep(660); },
@@ -481,12 +481,18 @@ function updSheet() {
   const u = fresh; fresh = null; updSheet.u = u;
   sheet(`有新版可以更新:${u.name} 版`, `<p>你現在用的是 ${CHANGES[0].name} 版。更新後,農場進度和程式都會保留。</p>${u.log.map(c => (u.log.length > 1 ? `<h4>${esc(c.name)} 版</h4>` : '<h4>更新了什麼</h4>') + notes(c)).join('')}<div class="acts"><button class="btn hot" data-a="update">立即更新</button><button class="btn alt" data-a="close">下次再說</button></div>`);
 }
-function runUpdate() { const u = updSheet.u; if (!u || getting) return; getting = true; save(); sheet('正在下載新版', `<div class="load"><i></i></div><p>下載完成後,手機會問你要不要安裝,請按「更新」或「安裝」。</p><p class="fine">第一次更新時,手機可能會說不允許安裝這個來源的應用程式。按「設定」打開允許,再回來就可以了。</p>`); Updater.install(u.name, u.sha256, u.size); }
+function runUpdate() { const u = updSheet.u; if (!u || getting) return; getting = true; save(); sheet('正在下載新版', '<div class="load"><i></i></div><p>下載完成後,手機會問你要不要安裝,請按「更新」或「安裝」。</p>'); Updater.install(u.name, u.sha256, u.size); }
+/* 下載失敗的原因。認得的用白話說,不認得的照原文顯示,方便回報 */
+const why = t => /UnknownHost|Connect|Timeout|SSL|Socket/i.test(t) ? '連不上下載的網站' : /HTTP/.test(t) ? '下載的網站沒有回應檔案' : /checksum|too large/.test(t) ? '下載的檔案不完整' : /ENOSPC|No space/i.test(t) ? '手機空間不足' : /installer/.test(t) ? '打不開手機的安裝畫面' : '';
+const viaWeb = '<p class="fine">一直裝不起來的話,可以用瀏覽器下載。檔案會放在手機的「下載」資料夾,點開就能安裝,進度會保留。</p><div class="acts"><button class="btn alt" data-a="webdl">用瀏覽器下載</button></div>';
 window.onUpdater = (kind, text) => {
   if (kind === 'progress') { const b = $('#sheet .load i'); if (b && getting) b.style.width = text + '%'; return; }
   if (kind === 'info') { let u = null, bad = false; try { u = readInfo(text); } catch (e) { bad = true; } if (u) { fresh = u; if (asked) updSheet(); } else if (asked) toast(bad ? '讀不到更新資訊,稍後再試' : `已經是最新的 ${CHANGES[0].name} 版`, bad); asked = false; return; }
-  if (kind === 'ready') { getting = false; save(); sheet('新版下載好了', '<p>請在手機跳出的畫面按「更新」或「安裝」,裝好後再打開遊戲。</p><p>沒有看到安裝畫面的話,按下面的按鈕再試一次。</p><div class="acts"><button class="btn hot" data-a="update">再試一次</button><button class="btn alt" data-a="close">關閉</button></div>'); return; }
-  if (getting) { getting = false; sheet('沒有更新成功', '<p>下載新版時出了問題。請確認網路連線,再試一次。遊戲可以照常玩,不會影響進度。</p><div class="acts"><button class="btn hot" data-a="update">再試一次</button><button class="btn alt" data-a="close">下次再說</button></div>'); } else if (asked) toast('現在連不上網路,稍後再試', true); asked = false;
+  if (kind === 'ready') { getting = false; save(); sheet('新版下載好了', '<p>請在手機跳出的畫面按「更新」或「安裝」,裝好後再打開遊戲。</p><p>沒有看到安裝畫面,或不小心關掉了,可以再打開一次。</p><div class="acts"><button class="btn hot" data-a="update">打開安裝畫面</button><button class="btn alt" data-a="close">關閉</button></div>' + viaWeb); return; }
+  if (kind === 'allow') { getting = false; sheet('先允許安裝新版', '<p>手機預設不讓遊戲安裝應用程式,要先打開允許,才能更新。</p><p>按下面的按鈕,在手機的設定裡打開「允許這個來源」,再按返回鍵回到遊戲,就會接著更新。</p><p class="fine">有些手機改完設定會關掉遊戲。重新打開,再按一次「立即更新」就可以了。</p><div class="acts"><button class="btn hot" data-a="allow">打開設定</button><button class="btn alt" data-a="close">下次再說</button></div>' + viaWeb); return; }
+  if (kind === 'allowed') { runUpdate(); return; }
+  if (kind === 'offline') { if (asked) toast('現在連不上網路,稍後再試', true); asked = false; return; }
+  getting = false; const r = why(text); sheet('沒有更新成功', `<p>${r ? r + '。請' : '更新時出了問題。請'}再試一次。遊戲可以照常玩,不會影響進度。</p><p class="fine">錯誤訊息:<span class="mono">${esc(String(text).slice(0, 200))}</span></p><div class="acts"><button class="btn hot" data-a="update">再試一次</button><button class="btn alt" data-a="close">下次再說</button></div>` + viaWeb);
 };
 document.addEventListener('visibilitychange', () => { if (document.hidden) checkUpdate.left = Date.now(); else if (checkUpdate.left && Date.now() - checkUpdate.left > 60e3) checkUpdate(); });
 function progSheet() { sheet('這支程式', `<label>名稱<input type="text" id="pname" maxlength="16" value="${esc(prog().name)}"></label><button class="set" data-a="lang"><span>程式語言</span><span>${LG[lang()].name}</span></button><div class="acts"><button class="btn" data-a="rename">儲存名稱</button><button class="btn alt" data-a="delprog" style="color:var(--red);box-shadow:inset 0 0 0 2px">刪除程式</button></div>`); }

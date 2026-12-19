@@ -3,17 +3,21 @@ package tw.dronefarm.offline;
 import android.app.Activity;
 import android.content.Intent;
 import android.content.pm.PackageInfo;
+import android.net.Uri;
 import android.os.Bundle;
+import android.provider.Settings;
 import android.webkit.JavascriptInterface;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import java.io.File;
+import java.util.concurrent.atomic.AtomicBoolean;
 import org.json.JSONObject;
 
 /** 顯示 assets 裡的遊戲頁面,並幫它檢查、下載和安裝新版。頁面本身不能連線。 */
 public class MainActivity extends Activity {
     private WebView web;
-    private volatile boolean busy;
+    private final AtomicBoolean checking = new AtomicBoolean(), installing = new AtomicBoolean(); // 分開記,檢查到一半也能開始安裝
+    private boolean waitAllow;
 
     @Override
     protected void onCreate(Bundle state) {
@@ -35,14 +39,19 @@ public class MainActivity extends Activity {
     private class Updater {
         @JavascriptInterface
         public void check() {
-            run(() -> tell("info", Net.latest()));
+            run(checking, () -> tell("info", Net.latest()));
         }
 
         @JavascriptInterface
         public void install(String name, String sha256, double size) {
-            run(() -> {
+            run(installing, () -> {
+                // 先確認手機允許這個遊戲安裝應用程式。有些手機改完這個設定會關掉遊戲,所以要在下載之前問
+                if (!getPackageManager().canRequestPackageInstalls()) {
+                    tell("allow", "");
+                    return;
+                }
                 File f = ApkProvider.file(MainActivity.this);
-                Net.apk(name, sha256, (long) size, f, p -> tell("progress", String.valueOf(p)));
+                if (!Net.have(f, sha256, (long) size)) Net.apk(name, sha256, (long) size, f, p -> tell("progress", String.valueOf(p)));
                 PackageInfo a = getPackageManager().getPackageArchiveInfo(f.getPath(), 0);
                 PackageInfo me = getPackageManager().getPackageInfo(getPackageName(), 0);
                 if (a == null || !getPackageName().equals(a.packageName) || a.versionCode <= me.versionCode) {
@@ -55,27 +64,50 @@ public class MainActivity extends Activity {
                         startActivity(new Intent(Intent.ACTION_VIEW).setDataAndType(ApkProvider.URI, ApkProvider.MIME).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK));
                         tell("ready", "");
                     } catch (RuntimeException e) {
-                        tell("error", String.valueOf(e.getMessage()));
+                        tell("error", "installer: " + e);
                     }
                 });
+            });
+        }
+
+        /** 打開手機的「安裝不明應用程式」設定。回到遊戲時,已經允許的話會接著更新。 */
+        @JavascriptInterface
+        public void allow() {
+            runOnUiThread(() -> {
+                try {
+                    waitAllow = true;
+                    startActivity(new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:" + getPackageName())));
+                } catch (RuntimeException e) {
+                    waitAllow = false;
+                    tell("error", "settings: " + e);
+                }
+            });
+        }
+
+        /** 改用手機的瀏覽器下載,檔案會放在「下載」資料夾。 */
+        @JavascriptInterface
+        public void browser(String name) {
+            runOnUiThread(() -> {
+                try {
+                    startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(Net.apkUrl(name))).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+                } catch (Exception e) {
+                    tell("error", "browser: " + e);
+                }
             });
         }
     }
 
     private interface Job { void go() throws Exception; }
 
-    private void run(Job j) {
-        synchronized (this) {
-            if (busy) return;
-            busy = true;
-        }
+    private void run(AtomicBoolean busy, Job j) {
+        if (!busy.compareAndSet(false, true)) return;
         new Thread(() -> {
             try {
                 j.go();
             } catch (Exception e) {
-                tell("error", String.valueOf(e.getMessage()));
+                tell(busy == checking ? "offline" : "error", String.valueOf(e));
             } finally {
-                busy = false;
+                busy.set(false);
             }
         }).start();
     }
@@ -96,6 +128,10 @@ public class MainActivity extends Activity {
     protected void onResume() {
         super.onResume();
         web.onResume();
+        if (waitAllow) {
+            waitAllow = false;
+            if (getPackageManager().canRequestPackageInstalls()) tell("allowed", "");
+        }
     }
 
     @Override
