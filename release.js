@@ -7,7 +7,7 @@ const dry = process.argv.includes('--dry'), at = (...p) => path.join(__dirname, 
 const REPO = /github\.com\/([\w-]+\/[\w-]+)\/releases/.exec(fs.readFileSync(at('android/src/tw/dronefarm/offline/Net.java'), 'utf8'))[1];
 const log = JSON.parse(fs.readFileSync(at('changelog.json'), 'utf8')), v = log[0], tag = 'v' + v.name;
 const test = f => new Promise((ok, no) => { const p = spawn(process.execPath, [at('test', f)], { stdio: 'inherit' }); p.on('exit', c => c ? no(new Error(f + ' 沒有通過')) : ok()); });
-const url = f => `https://github.com/${REPO}/releases/latest/download/${f}`;
+const url = (at, f) => `https://github.com/${REPO}/releases/${at}/${f}`, info = async at => (await fetch(url(at, 'version.json'))).json();
 
 (async () => {
   if (!dry) {
@@ -26,7 +26,9 @@ const url = f => `https://github.com/${REPO}/releases/latest/download/${f}`;
   out('git', 'push', 'origin', 'HEAD:main');
   // 檔案全部傳完才會公開,所以 App 不會看到只傳到一半的版本
   console.log(out('gh', 'release', 'create', tag, ...['drone-farm.apk', 'drone-farm.html', 'version.json'].map(f => path.join(dir, f)), '--repo', REPO, '--target', out('git', 'rev-parse', 'HEAD'), '--title', v.name + ' 版', '--notes-file', path.join(dir, 'notes.md'), '--latest'));
-  const got = await (await fetch(url('version.json'))).json(), bin = Buffer.from(await (await fetch(url('drone-farm.apk'))).arrayBuffer());
+  const here = 'download/' + tag, got = await info(here), bin = Buffer.from(await (await fetch(url(here, 'drone-farm.apk'))).arrayBuffer());
   if (got.name !== v.name || crypto.createHash('sha256').update(bin).digest('hex') !== got.sha256) throw new Error('上傳後重新下載的內容不對,請檢查發布頁');
+  // App 讀的是 latest 網址。GitHub 會暫存它,剛發布時可能還指向上一版,等它換過來才算完成
+  for (const end = Date.now() + 9 * 60e3; (await info('latest/download')).name !== v.name; await new Promise(r => setTimeout(r, 10e3))) if (Date.now() > end) throw new Error('檔案正確,但 latest 網址還指向上一版,請晚點再確認');
   console.log('發布完成,重新下載核對無誤:' + tag);
 })().catch(e => { console.error('停止:' + e.message); process.exit(1); });
