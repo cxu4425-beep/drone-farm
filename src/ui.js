@@ -16,7 +16,7 @@ const md = s => esc(s).split('`').map((x, i) => i % 2 ? `<code>${x}</code>` : x)
 let S, canSave = true, leaving = false;
 try { S = migrate(JSON.parse(localStorage.getItem(KEY))); } catch (e) { S = newState(); }
 let first = false; try { first = !localStorage.getItem(KEY); } catch (e) { canSave = false; }
-function save() { if (!leaving) S.runs = g.drones.filter(d => d.run && !d.run.stepping).map(d => d.run.pi); try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) { canSave = false; } }
+function save() { if (!leaving) S.runs = g.drones.filter(d => d.run && !d.run.up && !d.run.stepping).map(d => d.run.pi); try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) { canSave = false; } }
 
 /* ---------- 音效 ---------- */
 let ac = null, lastS = 0;
@@ -159,9 +159,9 @@ function sugBrace() { // C、C++、Rust、JavaScript
   if (/\/\//.test(l.replace(/"[^"]*"|'[^']*'/g, ''))) { sugs = []; return drawSug(); }
   const add = (label, t = label, o) => { if (!out.some(x => x.label === label)) out.push(Object.assign({ label, t }, o)); };
   const blk = (label, t, i, lead = '') => { const s = lead + t.replace(/\n/g, '\n' + i), c = s.indexOf('|'); add(label, s.replace('|', ''), { c }); };
-  const acts = ['harvest();', 'move(', ...(S.up.rice ? ['till();', 'plant('] : []), ...(S.up.water ? ['water();'] : [])], end = after.startsWith(')') ? '' : ')', st = end && /^\s*(move|plant)\(\s*$/.test(pre) ? ';' : '';
+  const acts = ['harvest();', 'move(', ...(S.up.rice ? ['till();', 'plant('] : []), ...(S.up.water ? ['water();'] : []), ...(S.up.fleet ? ['spawn('] : [])], end = after.startsWith(')') ? '' : ')', st = end && /^\s*(move|plant|spawn)\(\s*$/.test(pre) ? ';' : '';
   let app = false;
-  if (/\bmove\(\s*$/.test(pre)) dirs.forEach(d => add(d, d + end + st)); else if (/\b(plant|get_item)\(\s*$/.test(pre)) crops.forEach(d => add(d, d + end + st)); else if (/get_crop\(\)\s*[=!]==?\s*$/.test(pre)) [...crops, Langs.NIL[id]].forEach(x => add(x));
+  if (/\bmove\(\s*$/.test(pre)) dirs.forEach(d => add(d, d + end + st)); else if (/\b(plant|get_item)\(\s*$/.test(pre)) crops.forEach(d => add(d, d + end + st)); else if (/\bspawn\(\s*$/.test(pre)) for (const m of ta.value.matchAll(/\b(?:void|int|double|bool|string|Crop|Dir|fn|function)\s+([\p{L}_][\p{L}\p{N}_]*)\s*\(([^)]*)/gu)) { if (m[1] !== 'main') add(m[1], /[^\s]/.test(m[2].replace(/\bvoid\b/, '')) ? m[1] + ', ' : m[1] + end + st); } else if (/get_crop\(\)\s*[=!]==?\s*$/.test(pre)) [...crops, Langs.NIL[id]].forEach(x => add(x));
   else if (blank) {
     if (word) { Object.keys(FUNCS).filter(unl).forEach(f => add(FUNCS[f].max ? f + '(' : f + '();')); [...E.vals, ...dirs, ...crops].forEach(x => add(x)); } else acts.forEach(x => add(x));
     E.blk.forEach(([n, t]) => blk(n, t, ind)); E.words.forEach(x => add(x));
@@ -174,7 +174,7 @@ function sugBrace() { // C、C++、Rust、JavaScript
     if (head && !after.trim() && open <= 0) blk(' {', ' {\n    |\n}', ind); else if (!head && open <= 0) add(';'); if (open > 0) add(')');
     [' == ', ' != ', ' && ', ' || ', ' > ', ' < ', ' + ', ' - '].forEach(x => add(x));
   }
-  if (!app && !/\b(move|plant)\(\s*$/.test(pre)) { const v = ta.value; for (const m of v.matchAll(/\b(?:void|int|double|bool|string|Crop|Dir|fn|function)\s+([\p{L}_][\p{L}\p{N}_]*)\s*\(/gu)) if (m[1] !== 'main') add(m[1] + '('); for (const m of v.matchAll(/\b(?:let(?:\s+mut)?|const|var|int|double|bool|auto|string|Crop|Dir|for)\s+([\p{L}_][\p{L}\p{N}_]*)\s*(?:[=;:]|in\b|of\b)/gu)) if (!ED[id].kw.has(m[1])) add(m[1]); }
+  if (!app && !/\b(move|plant|spawn)\(\s*$/.test(pre)) { const v = ta.value; for (const m of v.matchAll(/\b(?:void|int|double|bool|string|Crop|Dir|fn|function)\s+([\p{L}_][\p{L}\p{N}_]*)\s*\(/gu)) if (m[1] !== 'main') add(m[1] + '('); for (const m of v.matchAll(/\b(?:let(?:\s+mut)?|const|var|int|double|bool|auto|string|Crop|Dir|for)\s+([\p{L}_][\p{L}\p{N}_]*)\s*(?:[=;:]|in\b|of\b)/gu)) if (!ED[id].kw.has(m[1])) add(m[1]); }
   let r = out; if (word && !app) { const w = word.toLowerCase(), s = x => x.label.toLowerCase(); r = out.filter(x => s(x).startsWith(w) && x.label !== word).concat(out.filter(x => !s(x).startsWith(w) && s(x).includes(w) && w.length > 1)); if (!r.length) { r = [' == ', ' + ', ';', ')'].map(x => ({ label: x, t: x, app: 1 })); } } void rs;
   sugs = r.slice(0, 24).map(x => Object.assign(x, { a: app || x.app ? p : p - word.length, p })); drawSug();
 }
@@ -190,18 +190,19 @@ function sug() {
   const end = after.startsWith(')') ? '' : ')';
   if (/\bmove\(\s*$/.test(pre)) dirs.forEach(d => add(d, d + end));
   else if (/\b(plant|get_item)\(\s*$/.test(pre)) crops.forEach(d => add(d, d + end));
+  else if (/\bspawn\(\s*$/.test(pre)) for (const m of ta.value.matchAll(/\bdef\s+([\p{L}_][\p{L}\p{N}_]*)\s*\(([^)]*)/gu)) add(m[1], m[2].trim() ? m[1] + ', ' : m[1] + end);
   else if (/get_crop\(\)\s*(==|!=)\s*$/.test(pre)) [...crops, 'None'].forEach(x => add(x));
   const ctx = out.length > 0, f0 = Object.keys(FUNCS).filter(unl);
   const stm = () => {
     if (word) { f0.forEach(f => add(FUNCS[f].max ? f + '(' : f + '()')); ['True', 'False', 'None', ...dirs, ...crops].forEach(x => add(x)); }
-    else { ['harvest()', 'move(', ...(S.up.rice ? ['till()', 'plant('] : []), ...(S.up.water ? ['water()'] : [])].forEach(x => add(x)); }
+    else { ['harvest()', 'move(', ...(S.up.rice ? ['till()', 'plant('] : []), ...(S.up.water ? ['water()'] : []), ...(S.up.fleet ? ['spawn('] : [])].forEach(x => add(x)); }
     blk('while True:'); blk('if can_harvest():'); blk('for i in range(get_size()):'); blk('else:'); add('if '); add('while '); add('elif '); add('def '); add('print('); add('wait('); add('break'); add('return '); add('continue'); add('global ');
   };
   if (!ctx) {
     if (blank) stm();
     else if (/\b(if|while|elif|and|or|not|return|in)\s+$|[=<>+\-*/%(,]\s*$/.test(pre)) { ['can_harvest()', 'not ', 'get_crop()', ...(S.up.sweet ? ['measure()'] : []), ...(S.up.water ? ['get_water()'] : []), 'get_x()', 'get_y()', 'get_size()', 'get_item(', 'True', 'range(', 'len('].forEach(x => add(x)); if (word) [...dirs, ...crops, 'None', 'False', 'get_time()'].forEach(x => add(x)); }
     else if (!after.trim() && (/^\s*(?!if\b|elif\b|while\b|for\b|def\b|return\b)[\p{L}_][\p{L}\p{N}_]*\(.*\)$/u.test(l) || /^\s*(break|continue|pass)$/.test(l))) { // 這一句寫完了:建議直接接在下一行
-      const ni = nextIndent(l); ['harvest()', 'move(', ...(S.up.rice ? ['till()', 'plant('] : []), ...(S.up.water ? ['water()'] : [])].forEach(x => add(x, '\n' + ni + x));
+      const ni = nextIndent(l); ['harvest()', 'move(', ...(S.up.rice ? ['till()', 'plant('] : []), ...(S.up.water ? ['water()'] : []), ...(S.up.fleet ? ['spawn('] : [])].forEach(x => add(x, '\n' + ni + x));
       ['if can_harvest():', 'while True:', 'for i in range(get_size()):'].forEach(h => add(h, '\n' + ni + h + '\n' + ni + '    ')); out.forEach(x => x.app = 1); sugs = out.map(x => Object.assign(x, { a: p, p })); return drawSug();
     }
     else if (!word || /\)$/.test(l)) { if (/^\s*(if|elif|while|for|def)\b/.test(l) && !/:\s*$/.test(l)) add(':', ':\n' + ind + '    '); [' == ', ' != ', ' and ', ' or ', ' > ', ' < ', ' + ', ' - ', ')'].forEach(x => add(x)); }
@@ -220,7 +221,7 @@ $('#sug').addEventListener('click', e => { const b = e.target.closest('button');
 
 /* ---------- 程式分頁與執行 ---------- */
 function tabs() {
-  $('#tablist').innerHTML = S.progs.map((p, i) => { const d = g.runOf(i); return `<button role="tab" aria-selected="${i === S.cur}" data-a="tab" data-i="${i}">${d ? `<i style="--c:${Art.DRONES[d.i]}"></i>` : ''}${esc(p.name)}<small>${LG[Langs.valid(p.lang)].tag}</small></button>`; }).join('') + '<button class="add" data-a="addprog" aria-label="新增程式">+</button>';
+  $('#tablist').innerHTML = S.progs.map((p, i) => { const ds = g.drones.filter(d => d.run && d.run.pi === i); return `<button role="tab" aria-selected="${i === S.cur}" data-a="tab" data-i="${i}">${ds.map(d => `<i style="--c:${Art.DRONES[d.i]}"></i>`).join('')}${esc(p.name)}<small>${LG[Langs.valid(p.lang)].tag}</small></button>`; }).join('') + '<button class="add" data-a="addprog" aria-label="新增程式">+</button>';
   showTab();
 }
 function showTab() { const l = $('#tablist'), t = l.children[S.cur]; if (!t) return; const a = t.offsetLeft - l.offsetLeft; if (a < l.scrollLeft) l.scrollLeft = a; else if (a + t.offsetWidth > l.scrollLeft + l.clientWidth) l.scrollLeft = a + t.offsetWidth - l.clientWidth; }
@@ -307,7 +308,7 @@ function upgrades(force) {
   for (const u of UPS) {
     if (u.group === '品種改良' && !g.visible(u)) continue; if (u.group !== gr) { gr = u.group; h += `<h2>${gr}</h2>`; }
     const lv = S.up[u.id], vis = g.visible(u), max = lv >= u.max, eff = u.show ? (max ? u.show(lv) : `${u.show(lv)} ➜ ${u.show(lv + 1)}`) : '';
-    h += `<div class="row ${vis ? '' : 'wait'}">${u.crop ? `<img src="${icons[u.crop]}" width="46" height="46" alt="">` : ''}<div class="x"><b>${u.name}</b><small>${u.desc}</small>${vis && eff ? `<small class="eff">${eff}</small>` : ''}${u.unlock && vis && !max && !isB() ? `<small class="mono">${u.unlock.join('  ')}</small>` : ''}${u.max > 1 && vis ? `<div class="pips" aria-label="等級 ${lv}">${'<i class="on"></i>'.repeat(lv)}${'<i></i>'.repeat(u.max - lv)}</div>` : ''}${vis ? (max ? '' : costHtml(g.costOf(u))) : `<small>先解鎖${CROPS[u.req] ? CROPS[u.req].zh : ''}</small>`}</div>${max ? '<span class="buy done" style="display:grid;place-items:center">完成</span>' : vis ? `<button class="buy" data-a="buy" data-id="${u.id}" ${g.canBuy(u) ? '' : 'disabled'}>${u.id === 'fest' ? '舉辦' : u.max === 1 ? '解鎖' : '升級'}</button>` : ''}</div>`;
+    h += `<div class="row ${vis ? '' : 'wait'}">${u.crop ? `<img src="${icons[u.crop]}" width="46" height="46" alt="">` : ''}<div class="x"><b>${u.name}</b><small>${u.desc}</small>${vis && eff ? `<small class="eff">${eff}</small>` : ''}${u.unlock && vis && !lv && !isB() ? `<small class="mono">${u.unlock.join('  ')}</small>` : ''}${u.max > 1 && vis ? `<div class="pips" aria-label="等級 ${lv}">${'<i class="on"></i>'.repeat(lv)}${'<i></i>'.repeat(u.max - lv)}</div>` : ''}${vis ? (max ? '' : costHtml(g.costOf(u))) : `<small>先解鎖${CROPS[u.req] ? CROPS[u.req].zh : ''}</small>`}</div>${max ? '<span class="buy done" style="display:grid;place-items:center">完成</span>' : vis ? `<button class="buy" data-a="buy" data-id="${u.id}" ${g.canBuy(u) ? '' : 'disabled'}>${u.id === 'fest' ? '舉辦' : u.max === 1 ? '解鎖' : '升級'}</button>` : ''}</div>`;
   }
   const v = $('#v-up'), y = v.scrollTop; v.innerHTML = h; punct(v); v.scrollTop = y;
 }
@@ -318,7 +319,7 @@ let wasStep = false;
 function launch(stepping) {
   wasStep = stepping; dbg = null; prog().src = ta.value; clearTimeout(lintT); ta.blur(); syncB(); const r = g.start(S.cur, stepping); err = null;
   if (r.error) { err = r.error; errPi = S.cur; buzz(); beep(190, .25, 'sawtooth', .04, 110); paintErr(); gotoLine(err.line); errSheet(); }
-  else if (r.busy) sheet('無人機都在忙', `<p>你有 ${g.count} 台無人機,全部都在執行其他程式。先停止其中一支,或升級機隊。</p><div class="acts"><button class="btn" data-a="stopall">停止其他程式,執行這支</button></div>`);
+  else if (r.busy) sheet('無人機都在忙', `<p>你有 ${g.count} 台無人機,全部都在工作。先停止其中一支,或升級機隊。</p><div class="acts"><button class="btn" data-a="stopall">停止其他程式,執行這支</button></div>`);
   else { paintErr(); beep(520, .1, 'triangle', .05, 880); }
   tabs(); runBtn(); save();
 }
@@ -347,14 +348,14 @@ const ACT = {
   insert(d) { const c = CODEX().find(x => x.id === d.id); if (isB()) { if (!B.free()) return; B.insertSrc(c.ex); } else insertCode(c.ex); close(); show('farm'); toast('已插入'); },
   goal() { goalSheet(); },
   usecode() { const m = MISSIONS[S.mission]; if (addProg(m.title.slice(0, 10), Langs.codeOf(m.code, lang()) + '\n', lang())) { close(); show('farm'); } },
-  buy(d) { if (g.buy(d.id)) { save(); upgrades(true); items(); goal(); if (d.id === 'fest') return party(); const u = UP[d.id]; toast(u.unlock ? `解鎖了${u.name}` : `${u.name}升級了`); if (d.id === 'field') scene.n = 0; sug(); lint(); } },
+  buy(d) { if (g.buy(d.id)) { save(); upgrades(true); items(); goal(); if (d.id === 'fest') return party(); const u = UP[d.id]; toast(u.unlock && u.max === 1 ? `解鎖了${u.name}` : `${u.name}升級了`); if (d.id === 'field') scene.n = 0; sug(); lint(); } },
   cat(d) { const e = $('#c-' + d.c); if (!e) { q = ''; codex(); } const t = $('#c-' + d.c), v = $('#v-codex'); v.scrollTop += t.getBoundingClientRect().top - v.getBoundingClientRect().top - 88; },
   log() { logSheet(); }, clearlog() { logs.length = 0; logSheet(); },
   awayerr() { const a = awayErr; close(); if (a) showErr(a.pi, a.e); },
   advise() { advise(); }, advgoal() { sheet('想買哪一個?', `<div class="plain">${UPS.filter(u => g.visible(u) && S.up[u.id] < u.max).map(u => `<button data-a="advpick" data-id="${u.id}">${esc(u.name)}</button>`).join('')}</div><div class="acts"><button class="btn alt" data-a="advise">讓顧問決定</button></div>`); }, advpick(d) { advise(d.id); },
   advbuy() { let n = 0; for (const id of rep ? rep.buy : []) if (g.buy(id)) n++; save(); items(); goal(); scene.n = 0; sug(); if (S.won && rep.buy.includes('fest')) return party(); toast(`買了 ${n} 項升級`); advise(); },
   advcode() {
-    const busy = g.drones.filter(d => d.run).length - (g.runOf(rep.pi) ? 1 : 0) >= g.count;
+    const busy = g.drones.filter(d => d.run && d.run.pi !== rep.pi).length >= g.count;
     sheet('顧問的程式', `<p>${Advisor.explain(rep.best.o).map(x => esc(L_(x))).join('')}</p>${codeBox(Langs.advice(rep.best.src, lang()))}${busy ? '<p class="fine">無人機都在忙,執行前要先停止其中一支。</p>' : ''}<div class="acts"><button class="btn hot" data-a="advrun">${rep.team ? `用 ${rep.team.src.length + 1} 台無人機執行` : '開新分頁並執行'}</button><button class="btn alt" data-a="advopen">只開分頁</button><button class="btn alt" data-a="advback">上一頁</button></div>`);
   },
   advback() { advSheet(); }, advopen() { const k = advTab('顧問', rep.best.src); if (k < 0) return; S.cur = k; close(); show('farm'); loadProg(); save(); },
@@ -517,7 +518,7 @@ function fit() {
 if (vv) vv.addEventListener('resize', fit); addEventListener('resize', fit); ta.addEventListener('focus', () => setTimeout(fit, 60)); ta.addEventListener('blur', () => setTimeout(fit, 60));
 
 /* ---------- 主迴圈 ---------- */
-let lt = 0, acc = 0, runLine = -1;
+let lt = 0, acc = 0, runLine = -1, crewLine = '', teamKey = '';
 function frame(t) {
   requestAnimationFrame(frame); const dt = Math.min(.1, Math.max(0, (t - lt) / 1000)); lt = t; if (leaving) return;
   if (!sim) { const now = Date.now(), gone = S.seen > 0 ? (now - S.seen) / 1000 : 0; S.seen = now; if (gone > 1) startAway(gone); }
@@ -526,7 +527,8 @@ function frame(t) {
   if (view === 'farm' && !document.body.classList.contains('typing')) scene.draw(dt);
   stepUI();
   const d = g.runOf(S.cur), l = d ? d.run.it.line : -1; if (isB()) B.mark('run', l > 0 ? l : -1); if (l !== runLine) { runLine = l; const b = $('#runbar'); b.style.display = l > 0 ? 'block' : 'none'; b.style.top = PT + (l - 1) * LH + 'px'; }
-  acc += dt; if (acc > .12) { acc = 0; if (!S.lang && !first && $('#sheet').hidden) langSheet(true); items(); watchFarm(); if (news && $('#sheet').hidden) newsSheet(); if (fresh && $('#sheet').hidden) updSheet(); goal(); if (view === 'up' && $('#sheet').hidden) upgrades(); }
+  const mates = g.crew(S.cur).map(d => [d.run.it.line, Art.DRONES[d.i]]); if (isB()) B.crew(mates); const ck = isB() ? '' : mates.join(); if (ck !== crewLine) { crewLine = ck; $('#crew').innerHTML = isB() ? '' : mates.map(([n, c]) => `<i style="top:${PT + (n - 1) * LH}px;--c:${c}"></i>`).join(''); }
+  acc += dt; if (acc > .12) { acc = 0; const tk = g.drones.map(d => d.run ? d.run.pi : '-').join(); if (tk !== teamKey) { teamKey = tk; tabs(); } if (!S.lang && !first && $('#sheet').hidden) langSheet(true); items(); watchFarm(); if (news && $('#sheet').hidden) newsSheet(); if (fresh && $('#sheet').hidden) updSheet(); goal(); if (view === 'up' && $('#sheet').hidden) upgrades(); }
 }
 ITEMS.forEach(i => icons[i] = Art.icon(i));
 scene = new Art.Scene($('#cv'), g); punct($('#app')); show('farm'); loadProg(); goal(); items(); fit();

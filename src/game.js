@@ -3,7 +3,7 @@
 'use strict';
 const Lang = typeof module !== 'undefined' && module.exports ? require('./lang.js') : root.Lang;
 const Langs = typeof module !== 'undefined' && module.exports ? require('./langs.js') : root.Langs;
-const { RT, Interp, typeName, STEP } = Lang, { compile, loc, locErr, valid } = Langs;
+const { RT, Interp, typeName, STEP } = Lang, { Fn, Native } = Lang.inner, { compile, loc, locErr, valid } = Langs;
 
 const ITEMS = ['grass', 'rice', 'sweet', 'pine', 'tea'];
 const CROPS = {
@@ -24,7 +24,7 @@ const SIZES = [3, 4, 5, 6, 7, 8, 9, 10];
 const cost = (...parts) => lv => { const c = {}; for (const [it, base, rate, from = 0] of parts) if (lv >= from) c[it] = Math.round(base * Math.pow(rate, lv - from) / (base >= 100 ? 10 : 5)) * (base >= 100 ? 10 : 5); return c; };
 const UPS = [
   { id: 'speed', group: '無人機', name: '高轉速馬達', desc: '所有動作變快', max: 10, cost: cost(['grass', 20, 2.6], ['rice', 40, 2.6, 2], ['sweet', 150, 2.6, 4], ['pine', 600, 2.6, 6], ['tea', 2500, 2.6, 8]), show: l => speedAt(l).toFixed(1) + ' 動作/秒' },
-  { id: 'fleet', group: '無人機', name: '無人機機隊', desc: '可以同時執行更多程式,每支程式一台', max: 3, req: 'sweet', cost: cost(['rice', 400, 5], ['sweet', 300, 5], ['pine', 400, 5, 1], ['tea', 500, 4, 2]), show: l => (l + 1) + ' 台' },
+  { id: 'fleet', group: '無人機', name: '無人機機隊', desc: '更多無人機一起工作。一支程式也能派出好幾台', max: 3, req: 'sweet', unlock: ['spawn', 'wait_all', 'get_idle'], cost: cost(['rice', 400, 5], ['sweet', 300, 5], ['pine', 400, 5, 1], ['tea', 500, 4, 2]), show: l => (l + 1) + ' 台' },
   { id: 'solar', group: '無人機', name: '太陽能充電站', desc: '離開遊戲後,無人機能繼續工作多久', max: 3, req: 'rice', cost: cost(['grass', 300, 5], ['rice', 300, 5], ['sweet', 600, 4, 1], ['pine', 1500, 4, 2]), show: l => AWAY_HOURS[l] + ' 小時' },
   { id: 'field', group: '農田', name: '擴建農田', desc: '農田變大,能種更多作物', max: SIZES.length - 1, cost: cost(['grass', 60, 2.8], ['rice', 60, 2.8, 1], ['sweet', 250, 2.8, 3], ['pine', 600, 2.8, 4], ['tea', 3000, 2.8, 6]), show: l => SIZES[l] + ' × ' + SIZES[l] },
   { id: 'soil', group: '農田', name: '有機堆肥', desc: '所有作物長得更快', max: 6, req: 'rice', cost: cost(['grass', 120, 3], ['rice', 100, 3], ['sweet', 250, 3, 2], ['pine', 1500, 3, 4]), show: l => '生長 ×' + (1 + l * .3).toFixed(1) },
@@ -57,7 +57,7 @@ const MISSIONS = [
   { id: 'water', title: '澆水 20 次', desc: '解鎖灌溉系統,用 water() 讓作物長快一點。', code: 'if get_water() < 0.5:\n    water()', ref: 'water', reward: { rice: 60 }, p: S => [S.stat.waters, 20] },
   { id: 'sweet', title: '收成 5 顆最大的番薯', desc: '番薯成熟後會繼續長大。等 measure() 變成 5 再採收。', code: 'if measure() == 5:\n    harvest()', ref: 'sweet', reward: { rice: 100, sweet: 50 }, p: S => [S.stat.bigSweet, 5] },
   { id: 'pine', title: '採到被四顆鳳梨包圍的鳳梨', desc: '整片種滿鳳梨,全部成熟後再開始採,加成最高。', ref: 'pine', reward: { sweet: 200, pine: 100 }, p: S => [S.stat.fullPine ? 1 : 0, 1] },
-  { id: 'fleet', title: '兩台無人機同時工作', desc: '升級機隊後,在不同的程式分頁各按一次執行。', ref: 'fleet', reward: { rice: 500, sweet: 400 }, p: S => [S.stat.two ? 1 : 0, 1] },
+  { id: 'fleet', title: '兩台無人機同時工作', desc: '升級機隊後,用 spawn() 派另一台無人機做事。也可以在不同的程式分頁各按一次執行。', code: 'def work():\n    while True:\n        if can_harvest():\n            harvest()\n        move(Up)\n\nspawn(work)\nmove(Right)\nwork()', ref: 'spawn', reward: { rice: 500, sweet: 400 }, p: S => [S.stat.two ? 1 : 0, 1] },
   { id: 'tea', title: '茶葉連擊 8 次', desc: '用清單記下每株茶的香氣,排序後由高到低採收。', ref: 'tea', reward: { pine: 500, tea: 300 }, p: S => [S.stat.bestTea, 8] },
   { id: 'fest', title: '舉辦豐年祭', desc: '準備好五種作物,到「升級」頁面邀請全村來慶祝。', ref: null, reward: {}, p: S => [S.up.fest, 1] }
 ];
@@ -111,29 +111,38 @@ class Game {
     const d = this.drones.slice(0, this.count).find(d => !d.run);
     if (!d) return { busy: true };
     if (r.prog.hasDef) this.S.stat.def = true;
-    const run = { pi, lang, busy: 0, ops: 0, warned: new Set(), seen: new Set([d.x + ',' + d.y]), spun: false, stepping: false, paused: false, skip: false, steps: 0 };
-    const it = new Interp(r.prog, { call: (n, a, l) => this.call(d, n, a, l), print: (t, l) => { this.emit('log', 'print', t, l, pi); run.ops = 0; return .02; } }, lib);
-    run.it = it; run.gen = it.run(); d.run = run; if (stepping) this.pause(pi);
-    if (this.drones.filter(d => d.run).length > 1) this.S.stat.two = true;
+    const run = this.board(d, pi, lang, null); run.it = new Interp(r.prog, this.host(d, run), lib); run.gen = run.it.run(); if (stepping) this.pause(pi);
     return { drone: d };
   }
-  runOf(pi) { return this.drones.find(d => d.run && d.run.pi === pi); }
+  /* 讓無人機 d 開始一個工作。up 是派它出去的那個工作,程式本身的是 null。
+     kids:派出去還沒做完的有幾個;over:自己做完了,在等派出去的;同一支程式的警告和飛過的格子合在一起算 */
+  board(d, pi, lang, up) {
+    const run = { pi, lang, up, kids: 0, over: false, busy: 0, ops: 0, warned: up ? up.warned : new Set(), seen: up ? up.seen : new Set(), spun: false, stepping: false, paused: false, skip: false, steps: 0 };
+    run.root = up ? up.root : run; run.seen.add(d.x + ',' + d.y); d.run = run; if (up) up.kids++;
+    if (this.drones.filter(d => d.run).length > 1) this.S.stat.two = true; return run;
+  }
+  host(d, run) { return { call: (n, a, l, alone) => this.call(d, n, a, l, alone), print: (t, l) => { this.emit('log', 'print', t, l, run.pi); run.ops = 0; return .02; } }; }
+  idle1() { return this.drones.slice(0, this.count).filter(d => !d.run); }
+  runOf(pi) { return this.drones.find(d => d.run && d.run.pi === pi && !d.run.up); } // 程式本身;派出去的用 crew
+  crew(pi) { return this.drones.filter(d => d.run && d.run.pi === pi && d.run.up); }
   /* 逐步執行:pause 會停在下一行;step 跑一行;resume 恢復全速 */
   pause(pi) { const d = this.runOf(pi); if (d) { d.run.stepping = true; d.run.it.notes = []; } }
   step(pi) { const d = this.runOf(pi), r = d && d.run; if (!r || !r.stepping) return; if (r.paused) { r.paused = false; r.it.notes = []; } else if (r.steps) r.skip = true; } // 動作還沒做完就按:記住一次
   resume(pi) { const d = this.runOf(pi), r = d && d.run; if (r) { r.stepping = r.paused = r.skip = false; r.it.notes = null; } }
-  stop(pi) { const d = this.runOf(pi); if (d) { d.run = null; d.act = null; this.emit('end', pi, null); } }
+  stop(pi) { if (this.runOf(pi)) this.halt(pi, null); }
+  halt(pi, err) { for (const d of this.drones) if (d.run && d.run.pi === pi) { d.run = null; d.act = null; } this.emit('end', pi, err); } // 派出去的也一起停
   stopAll() { this.drones.forEach(d => d.run && this.stop(d.run.pi)); }
 
   warn(d, key, title, hint, ref) {
     const r = d.run, k = key + r.it.line; if (r.warned.has(k)) return; r.warned.add(k);
     this.emit('log', 'warn', loc(title, r.lang), r.it.line, r.pi, loc(hint, r.lang), ref);
   }
-  call(d, name, args, line) {
+  call(d, name, args, line, alone) {
     const S = this.S, c = this.cell(d.x, d.y), T = 1 / this.speed(), f = FUNCS[name], a = args[0];
     if (args.length < f.min) throw new RT(`${name} 的括號裡少了東西`, f.need || '', `例如 ${f.ex}`, name);
     if (args.length > f.max) throw new RT(`${name} 的括號裡放太多東西`, '', `例如 ${f.ex}`, name);
-    if (f.arg && (!a || a.kind !== f.arg)) throw new RT(`${name} 需要一個${f.arg === 'dir' ? '方向' : '作物'}`, `收到的是「${typeName(a)}」。`, f.arg === 'dir' ? '方向有四種:Up、Down、Left、Right。' : `例如 ${f.ex}`, name);
+    if (f.arg === 'fn') { if (!(a instanceof Fn || a instanceof Native && !a.py)) throw new RT(`${name} 需要一個函式`, `收到的是「${typeName(a)}」。`, `只寫函式的名稱,後面不要加括號,例如 ${f.ex}`, name); }
+    else if (f.arg && (!a || a.kind !== f.arg)) throw new RT(`${name} 需要一個${f.arg === 'dir' ? '方向' : '作物'}`, `收到的是「${typeName(a)}」。`, f.arg === 'dir' ? '方向有四種:Up、Down、Left、Right。' : `例如 ${f.ex}`, name);
     const act = (k, dur, v) => { d.run.ops = 0; d.act = k; d.t = 0; d.dur = dur; if (k !== 'move') { d.fx = d.x; d.fy = d.y; } return { v, dur }; };
     switch (name) {
       case 'move': {
@@ -180,6 +189,12 @@ class Game {
       case 'get_size': return { v: this.size };
       case 'get_item': return { v: S.items[a.id] };
       case 'get_time': return { v: Math.round(S.stat.time * 10) / 10 };
+      case 'spawn': {
+        const h = this.idle1()[0]; if (!h) { if (alone) this.warn(d, 's0', '沒有閒著的無人機,這個工作沒有派出去', '先用 get_idle() 查還有幾台閒著,或等其他台做完。', 'spawn'); return { v: false }; }
+        const run = this.board(h, d.run.pi, d.run.lang, d.run); run.it = d.run.it.fork(this.host(h, run), line); run.gen = run.it.task(a, args.slice(1), line); return { v: true };
+      }
+      case 'wait_all': { const me = d.run; return { until: () => !me.kids }; }
+      case 'get_idle': return { v: this.idle1().length };
       case 'wait': { if (typeof a !== 'number' || a < 0) throw new RT('wait 需要秒數', '括號裡要放 0 以上的數字。', '例如 wait(1)', 'wait'); return act('wait', Math.max(.02, Math.min(a, 3600)), null); }
     }
   }
@@ -197,25 +212,30 @@ class Game {
     const op = 1 / (3000 * (1 + this.S.up.speed * .5));
     for (const d of this.drones) {
       d.t = Math.min(1, d.t + dt / d.dur);
-      const r = d.run; if (!r || r.paused) continue;
+      const r = d.run; if (!r || r.paused || r.root.paused) continue; // 逐步執行停住時,派出去的也跟著停
       r.busy -= dt; let guard = 4000;
       while (r.busy <= 0 && guard-- > 0 && d.run === r) {
-        let n; try { n = r.gen.next(); } catch (e) { const err = locErr(e.isLang ? e : r.it.wrap(e), r.lang); d.run = null; d.act = null; this.emit('end', r.pi, err); break; }
-        if (n.done) { d.run = null; d.act = null; this.emit('end', r.pi, null, true, r); break; }
-        if (n.value === STEP && r.stepping) { r.steps++; if (r.skip) { r.skip = false; r.it.notes = []; } else { r.paused = true; r.busy = 0; break; } }
-        if (n.value > 0) r.busy += n.value;
-        else { r.busy += op; if (++r.ops > 40000 && !r.spun) { r.spun = true; this.emit('log', 'warn', '程式一直在空轉,無人機沒有任何動作', r.it.line, r.pi, '迴圈裡面至少要有一個 move()、harvest() 或 wait(1)。', 'while'); } }
+        if (!r.over) { let n; try { n = r.gen.next(); } catch (e) { this.halt(r.pi, locErr(e.isLang ? e : r.it.wrap(e), r.lang)); break; }
+          if (n.done) r.over = true; else { if (this.pace(r, n.value, op)) break; continue; } }
+        if (r.kids) { r.busy = .05; break; } // 自己做完了,等派出去的
+        d.run = null; d.act = null; if (r.up) r.up.kids--; else this.emit('end', r.pi, null, true, r); break;
       }
       if (r.busy < 0) r.busy = 0;
     }
     this.missions();
+  }
+  pace(r, v, op) { // 算這一步花多少時間。回傳 true 表示停在這一行(逐步執行)
+    if (v === STEP && r.stepping) { r.steps++; if (r.skip) { r.skip = false; r.it.notes = []; } else { r.paused = true; r.busy = 0; return true; } }
+    if (v > 0) r.busy += v;
+    else { r.busy += op; if (++r.ops > 40000 && !r.spun) { r.spun = true; this.emit('log', 'warn', '程式一直在空轉,無人機沒有任何動作', r.it.line, r.pi, '迴圈裡面至少要有一個 move()、harvest() 或 wait(1)。', 'while'); } }
+    return false;
   }
   /* ---- 離開期間的補算 ----
      working:有沒有程式會自己跑下去(逐步執行中的不算)
      away:generator,每 yield 一次回報還剩幾秒,最後 return 是否用了壓縮。
      先照實模擬。如果估計會超過 budget 毫秒,就壓縮時間:只模擬 1/mul 的長度,期間每次播種的花費和收成都乘上 mul。
      這樣程式仍然看得到倉庫數量的變化,材料用光時也會自然停下來。頭尾各留一段不壓縮,讓田裡的作物銜接得上。 */
-  working() { return this.drones.some(d => d.run && !d.run.stepping); }
+  working() { return this.drones.some(d => d.run && !d.run.root.stepping); }
   awayLimit() { return AWAY_HOURS[this.S.up.solar] * 3600; }
   idle(sec) { for (let t = 0; t < Math.min(sec, 900); t += 5) this.grow(Math.min(5, sec - t)); this.S.stat.time += sec; } // 沒有程式在跑,作物自己長大
   *away(sec, budget, now = () => performance.now()) {
@@ -262,7 +282,8 @@ const FUNCS = {
   measure: { min: 0, max: 0, ex: 'measure()' }, get_crop: { min: 0, max: 0, ex: 'get_crop()' }, is_tilled: { min: 0, max: 0, ex: 'is_tilled()' },
   get_x: { min: 0, max: 0, ex: 'get_x()' }, get_y: { min: 0, max: 0, ex: 'get_y()' }, get_size: { min: 0, max: 0, ex: 'get_size()' },
   get_item: { min: 1, max: 1, arg: 'crop', ex: 'get_item(Grass)', need: 'get_item 要知道你想查哪一種作物。' },
-  get_time: { min: 0, max: 0, ex: 'get_time()' }, wait: { min: 1, max: 1, ex: 'wait(1)', need: 'wait 要知道等幾秒。' }
+  get_time: { min: 0, max: 0, ex: 'get_time()' }, wait: { min: 1, max: 1, ex: 'wait(1)', need: 'wait 要知道等幾秒。' },
+  spawn: { min: 1, max: 99, arg: 'fn', ex: 'spawn(work)', need: 'spawn 要知道派哪一個函式。' }, wait_all: { min: 0, max: 0, ex: 'wait_all()' }, get_idle: { min: 0, max: 0, ex: 'get_idle()' }
 };
 
 const api = { Game, newState, migrate, ITEMS, CROPS, DIRS, UPS, UP, MISSIONS, FUNCS, SIZES, SWEET_YIELD, AWAY_HOURS, speedAt };

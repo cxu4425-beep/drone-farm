@@ -36,8 +36,8 @@ function candidates(S, cost) {
 
 /* ---------- 在農場的複本裡試跑 ---------- */
 class Sim extends Game {
-  call(d, name, args, line) {
-    const r = super.call(d, name, args, line);
+  call(d, name, args, line, alone) {
+    const r = super.call(d, name, args, line, alone);
     if (this.watch && d.run && d.run.pi === this.watch.pi) { const w = this.watch; w.n[name] = (w.n[name] || 0) + 1; if (r.dur) w.act++; if (name === 'plant' && r.v) w.plant[args[0].id] = (w.plant[args[0].id] || 0) + 1; if (name === 'plant' && !r.v) w.noseed++; }
     return r;
   }
@@ -50,7 +50,7 @@ function boot(g, S0, pi, src, lang, mates) {
   const s = new Sim(S, { harvest(d, id, got) { if (d.run && d.run.pi === pi && w.on) { if (!got) w.raw++; else { const c = w.cut[id] = w.cut[id] || { n: 0, sum: 0 }; c.n++; c.sum += got; if (S.stat.time - w.t0 > 60) w.late[id] = (w.late[id] || 0) + 1; } } }, end(p, e, done) { if (p === pi) { w.err = e; w.ended = !!done; } } });
   s.watch = w; w.on = true; g.drones.forEach((d, i) => { s.drones[i].x = d.x % s.size; s.drones[i].y = d.y % s.size; });
   const r = s.start(pi); if (r.error) { w.err = r.error; return { s, S, w }; }
-  for (const d of g.drones) if (d.run && d.run.pi !== pi && S.progs[d.run.pi]) s.start(d.run.pi);
+  for (const d of g.drones) if (d.run && !d.run.up && d.run.pi !== pi && S.progs[d.run.pi]) s.start(d.run.pi);
   for (const m of mates || []) { S.progs.push({ name: '', src: m, lang: 'py' }); s.start(S.progs.length - 1); }
   return { s, S, w };
 }

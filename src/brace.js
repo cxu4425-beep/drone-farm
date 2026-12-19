@@ -5,7 +5,7 @@
 'use strict';
 const Lang = typeof module !== 'undefined' && module.exports ? require('./lang.js') : root.Lang;
 const { LangError, RT, near, inner } = Lang;
-const { PY, Dict, tup, Tuple, Fn, Native, LANGM, eq, cmp, iter, contains, idx, deep, show, truthy, needNum, isFW, toHalf, halfwidth, ins, rep, indentOf, NAME_ALIAS } = inner;
+const { spawnCall, PY, Dict, tup, Tuple, Fn, Native, LANGM, eq, cmp, iter, contains, idx, deep, show, truthy, needNum, isFW, toHalf, halfwidth, ins, rep, indentOf, NAME_ALIAS } = inner;
 
 /* ---------- 各語言的基本資料 ---------- */
 const T = (t, o) => Object.assign({ t }, o), INT = T('int'), FLT = T('float'), BOOL = T('bool'), STR = T('str'), ANY = T('any'), VOID = T('void'), CROP = T('crop'), DIR = T('dir'), NILT = T('nil');
@@ -20,7 +20,7 @@ const D = {
   js: { id: 'js', name: 'JavaScript', nil: 'null', semi: false, paren: true, typed: false, types: {}, kw: words('if else while for do switch case default break continue return function let const var of in new true false null undefined typeof class this delete') }
 };
 const TZH = { int: '整數', float: '小數', bool: '真假值', str: '文字', list: '清單', dict: '字典', tuple: '座標組', crop: '作物', dir: '方向', void: '沒有值', fn: '函式', nil: '空值' };
-const RET = { move: BOOL, harvest: BOOL, can_harvest: BOOL, till: BOOL, plant: BOOL, water: BOOL, is_tilled: BOOL, get_water: FLT, measure: INT, get_crop: CROP, get_x: INT, get_y: INT, get_size: INT, get_item: INT, get_time: FLT, wait: VOID };
+const RET = { move: BOOL, harvest: BOOL, can_harvest: BOOL, till: BOOL, plant: BOOL, water: BOOL, is_tilled: BOOL, get_water: FLT, measure: INT, get_crop: CROP, get_x: INT, get_y: INT, get_size: INT, get_item: INT, get_time: FLT, wait: VOID, spawn: BOOL, wait_all: VOID, get_idle: INT };
 const isN = t => t.t === 'int' || t.t === 'float' || t.t === 'bool';
 
 /* ---------- 斷詞 ---------- */
@@ -206,7 +206,7 @@ class Parser {
     const g = this.fns[0].scopes[0], d = this.d;
     for (const { n, tok } of this.late) {
       const e = g.get(tok.v);
-      if (e && (e.kind === 'fn' || n.inFn)) { n.id = e.key; if (n.call) { e.called = true; this.sig(e, n.call, tok); } continue; }
+      if (e && (e.kind === 'fn' || n.inFn)) { n.id = e.key; if (n.call) { e.called = true; this.sig(e, n.call, tok); } if (n.crew && e.kind === 'fn') this.crew(e, n.crew, tok); continue; }
       if (n.asg) {
         const ty = n.asg.ty, decl = this.id === 'js' ? 'let ' : this.id === 'rs' ? 'let mut ' : this.cty(ty) + ' ';
         this.errs.push(this.err(tok, { title: `「${tok.v}」還沒有宣告`, msg: `${d.name} 的變數第一次使用時要先宣告${d.id === 'c' || d.id === 'cpp' ? ',寫出它的型別' : ''}。`, hint: `第一次寫成 ${decl}${tok.v} = …${d.semi ? ';' : ''}`, fix: n.asg.plain ? this.fixIns(tok, tok.col, decl) : undefined, ref: 'variable' })); continue;
@@ -602,9 +602,9 @@ class Parser {
     const ps = params.map((p, i) => { if (p.pat) { const key = '~p' + i; f.locals.add(key); return { name: key, pat: this.bindPat(p.pat, ANY) }; } const e = this.declare(p.tok, p.ty, { param: true, init: true, mut: this.id !== 'rs' || p.mut }); return { name: e.key, def: p.def || null, copy: !!(p.ty && p.ty.vec) }; });
     const r = parse(); this.nob = sl; this.bare = sb; this.fns.pop(); return Object.assign(this.node('Def', tok, { name, params: ps, locals: f.locals, got: f.got }), r);
   }
-  sig(e, call, tok) {
+  sig(e, call, tok, crew) {
     const ps = e.params, n = call.args.length; if (!ps || this.id === 'js' && n > ps.length) return; const need = ps.filter(p => !p.def).length, list = ps.map(p => p.tok ? p.tok.v : '…').join(', ');
-    if (n < need || n > ps.length) this.soft(tok, { title: n < need ? `${tok.v} 少了資料` : `${tok.v} 收到太多資料`, msg: `它需要 ${ps.length} 個資料${list ? `:${list}` : ''},這裡給了 ${n} 個。`, hint: `寫成 ${tok.v}(${list}),並放入實際的值。`, ref: 'def' });
+    if (n < need || n > ps.length) this.soft(tok, { title: n < need ? `${tok.v} 少了資料` : `${tok.v} 收到太多資料`, msg: `它需要 ${ps.length} 個資料${list ? `:${list}` : ''},這裡給了 ${n} 個。`, hint: crew ? `寫成 spawn(${[tok.v].concat(list || []).join(', ')})${list ? ',並放入實際的值' : ''}。` : `寫成 ${tok.v}(${list}),並放入實際的值。`, ref: 'def' });
     else call.args = call.args.map((a, i) => ps[i].ty ? this.coerce(a, ps[i].ty, a.tok || tok, `${tok.v} 的第 ${i + 1} 個資料需要${TZH[ps[i].ty.t] || '別的型別'}。`) : a);
     call.ty = e.ret || ANY;
   }
@@ -810,11 +810,19 @@ class Parser {
     if ((n.v === 'push' || n.v === 'push_back') && ty.t === 'list' && args[0]) { if (ty.of && ty.of.t !== 'any') args[0] = this.coerce(args[0], ty.of, args[0].tok || n, `這個清單裡放的是${TZH[ty.of.t] || '別的東西'}。`); else if (e.e && this.d.typed) ty.of = args[0].ty || ANY; }
     return this.tag(this.node('Call', n, { f: this.node('Attr', n, { o: e, name: n.v }), args, kw: [], ty: this.mtype(e, n.v, 1) }), s);
   }
+  // spawn(work, 3):檢查 work 要的資料,和直接寫 work(3) 一樣
+  crew(e, c, tok) { e.called = true; const q = { args: c.args.slice(1) }; this.sig(e, q, tok, true); c.args = [c.args[0], ...q.args]; }
   libCall(e, c, tok) {
     const f = this.lib.funcs[e.nm], n = c.args.length, T2 = { line: tok.line, col: tok.col, end: c.endCol, sub: tok.sub }, fx = s => c.args.some(a => a.line !== tok.line) ? undefined : this.fixRep(tok, { line: this.prev.line, end: c.endCol }, s);
-    if (n < f.min) this.soft(T2, { title: `${e.nm} 的括號裡少了東西`, msg: f.need || `${e.nm} 至少需要 ${f.min} 個資料。`, hint: `例如 ${f.ex}`, fix: n === 0 ? fx(f.ex) : undefined, ref: e.nm });
+    if (n < f.min) this.soft(T2, { title: `${e.nm} 的括號裡少了東西`, msg: f.need || `${e.nm} 至少需要 ${f.min} 個資料。`, hint: `例如 ${f.ex}`, fix: n === 0 && f.arg !== 'fn' ? fx(f.ex) : undefined, ref: e.nm });
     else if (n > f.max) this.soft(T2, { title: `${e.nm} 的括號裡放太多東西`, msg: f.max === 0 ? `${e.nm} 不需要任何資料,括號要留空。` : `${e.nm} 最多只能放 ${f.max} 個資料,這裡給了 ${n} 個。`, hint: `例如 ${f.ex}`, fix: f.max === 0 ? fx(e.nm + '()') : undefined, ref: e.nm });
-    else if (f.arg) {
+    else if (f.arg === 'fn') {
+      const a = c.args[0], ty = (a.ty || ANY).t;
+      if (a.k === 'Call' && a.f.k === 'Name') { const t = a.f.tok || tok, own = t.line === tok.line && a.line === tok.line ? this.text(t.line).slice(t.end, a.endCol).trim().slice(1, -1).trim() : null; this.soft(T2, spawnCall(e.nm, a.f.nm || a.f.id, own, own === null ? null : this.text(tok.line).slice(a.endCol, c.endCol), fx)); }
+      else if (a.k === 'Name' && a.e && a.e.kind === 'fn') this.crew(a.e, c, a.tok || tok);
+      else if (a.k === 'Name' && !a.e && !a.lib) a.crew = c;
+      else if (!['fn', 'any'].includes(ty)) this.soft(T2, { title: `${e.nm} 需要一個函式`, msg: ty === 'str' ? '函式的名稱不用加引號。' : `這裡收到的是${TZH[ty] || '別的東西'}。`, hint: `例如 ${f.ex}`, ref: e.nm });
+    } else if (f.arg) {
       const a = c.args[0], ty = a.ty || ANY, w = f.arg === 'dir' ? '方向' : '作物', eg = f.arg === 'dir' ? 'Up' : 'Rice';
       if (a.k === 'Str') { const hit = Object.keys(this.lib.consts).filter(k => this.lib.consts[k].value.kind === f.arg), al = NAME_ALIAS[a.v.toLowerCase()], s = hit.includes(al) ? al : near(a.v, hit); this.soft(T2, { title: `${w}不用加引號`, msg: `${s || eg} 是遊戲內建的名稱,加了引號就變成普通文字。`, hint: `寫成 ${e.nm}(${s || eg})`, fix: s ? fx(`${e.nm}(${s})`) : undefined, ref: e.nm }); }
       else if (ty.t !== 'any' && ty.t !== f.arg && ty.t !== 'nil') this.soft(T2, { title: `${e.nm} 需要一個${w}`, msg: `這裡收到的是${TZH[ty.t] || '別的東西'}。`, hint: f.arg === 'dir' ? '方向有四種:Up、Down、Left、Right。' : `例如 ${f.ex}`, ref: e.nm });

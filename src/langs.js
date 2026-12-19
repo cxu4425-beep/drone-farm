@@ -55,7 +55,7 @@ function loc(s, l) {
 function locErr(e, l) { if (l !== 'py' && !e.loc) { e.loc = true; const m = l === 'bk' && !e.fix && /^「([^」]+)」還沒有值$/.exec(e.title); if (m) e.fix = { type: 'insert', line: 1, text: m[1] + ' = 0' }; for (const k of ['title', 'msg', 'hint']) e[k] = loc(e[k], l); } return e; }
 
 /* ---------- 把 Python 範例翻成其他語言 ---------- */
-const FLOATS = new Set(['get_water', 'get_time', 'random']), BOOLS = new Set(['move', 'harvest', 'can_harvest', 'till', 'plant', 'water', 'is_tilled']), CROPN = new Set(['Grass', 'Rice', 'SweetPotato', 'Pineapple', 'Tea']), DIRN = new Set(['Up', 'Down', 'Left', 'Right']);
+const FLOATS = new Set(['get_water', 'get_time', 'random']), BOOLS = new Set(['move', 'harvest', 'can_harvest', 'till', 'plant', 'water', 'is_tilled', 'spawn']), CROPN = new Set(['Grass', 'Rice', 'SweetPotato', 'Pineapple', 'Tea']), DIRN = new Set(['Up', 'Down', 'Left', 'Right']);
 class Emitter {
   constructor(src, lang, lib) {
     const r = Lang.compile(src, lib); if (r.error) throw r.error; this.l = lang; this.out = []; this.src = src.split('\n'); this.prog = r.prog; this.fns = new Map(); this.vars = [new Map()]; this.cm = new Map(); this.last = 0;
@@ -73,7 +73,7 @@ class Emitter {
     } return null;
   }
   infer(l, v, f) {
-    const walk = (e) => { if (!e || typeof e !== 'object') return; if (Array.isArray(e)) return e.forEach(walk); if (e.k === 'Call' && e.f.k === 'Name' && this.fns.has(e.f.id)) { const q = this.fns.get(e.f.id); e.args.forEach((a, i) => q.ps[i] = q.ps[i] || this.ty(a, v)); } for (const k in e) if (k !== 'locals' && e[k] && typeof e[k] === 'object' && k !== 'body' && k !== 'orelse') walk(e[k]); };
+    const walk = (e) => { if (!e || typeof e !== 'object') return; if (Array.isArray(e)) return e.forEach(walk); if (e.k === 'Call' && e.f.k === 'Name' && this.fns.has(e.f.id)) { const q = this.fns.get(e.f.id); e.args.forEach((a, i) => q.ps[i] = q.ps[i] || this.ty(a, v)); } if (e.k === 'Call' && e.f.id === 'spawn' && e.args[0] && this.fns.has(e.args[0].id)) { const q = this.fns.get(e.args[0].id); e.args.slice(1).forEach((a, i) => q.ps[i] = q.ps[i] || this.ty(a, v)); } for (const k in e) if (k !== 'locals' && e[k] && typeof e[k] === 'object' && k !== 'body' && k !== 'orelse') walk(e[k]); };
     for (const s of l) {
       if (s.k === 'Def') { const q = this.fns.get(s.name); s.params.forEach((p, i) => q.vars.set(p.name, q.ps[i] || 'int')); this.infer(s.body, q.vars, q); continue; }
       walk(s); if (s.k === 'Assign') for (const t of s.targets) { if (t.k !== 'Name') continue; const own = !f || s && f.d.locals.has(t.id), m = own ? v : this.vars[0]; m.set(t.id, m.get(t.id) || this.ty(s.v, v)); }
@@ -129,7 +129,7 @@ class Emitter {
   }
   run() { this.gseen = new Set(); this.block(this.prog.body, '', this.vars[0], new Set(), this.prog.body); this.comments(this.src.length + 1, ''); return this.out.join('\n'); }
 }
-const OPEN = (() => { const f = { __proto__: null }, c = { __proto__: null }, A = [0, 99]; ['move', 'harvest', 'can_harvest', 'till', 'plant', 'water', 'get_water', 'measure', 'get_crop', 'is_tilled', 'get_x', 'get_y', 'get_size', 'get_item', 'get_time', 'wait'].forEach(k => f[k] = { min: A[0], max: A[1] }); [...CROPN].forEach(k => c[k] = { value: { kind: 'crop', name: k } }); [...DIRN].forEach(k => c[k] = { value: { kind: 'dir', name: k } }); return { funcs: f, consts: c }; })();
+const OPEN = (() => { const f = { __proto__: null }, c = { __proto__: null }, A = [0, 99]; ['move', 'harvest', 'can_harvest', 'till', 'plant', 'water', 'get_water', 'measure', 'get_crop', 'is_tilled', 'get_x', 'get_y', 'get_size', 'get_item', 'get_time', 'wait', 'spawn', 'wait_all', 'get_idle'].forEach(k => f[k] = { min: A[0], max: A[1] }); [...CROPN].forEach(k => c[k] = { value: { kind: 'crop', name: k } }); [...DIRN].forEach(k => c[k] = { value: { kind: 'dir', name: k } }); return { funcs: f, consts: c }; })();
 function emit(src, lang) { return lang === 'py' || lang === 'bk' ? src : new Emitter(src, lang, OPEN).run(); }
 
 /* ---------- 翻不了、或該語言有更好寫法的範例 ---------- */
@@ -238,6 +238,7 @@ const BK = [
   ['water', 'cmd', '澆水', '幫腳下的土地澆水', ['每次增加 0.5 的水量,最多到 1。', '水量 1 的時候,作物長得最快,是平常的 2.5 倍。'], 'if get_water() < 0.5:\n    water()'],
   ['wait', 'cmd', '等…秒', '停在原地等一下', ['可以用小數,例如 0.5 秒。'], 'while not can_harvest():\n    wait(0.5)\nharvest()'],
   ['print', 'cmd', '說', '把內容寫到紀錄', ['找問題最好用的積木。把數值放進去,執行時就會顯示出來。'], 'print("牧草", get_item(Grass))'],
+  ['spawn', 'cmd', '派另一台做', '好幾台無人機同時工作', ['先用「新指令」把工作包起來,再用「派另一台做」交給閒著的無人機。自己的積木會同時繼續往下做。', '「等派出去的都做完」會停下來等大家。', '沒有閒著的無人機時,這塊積木不會有作用。', '另一台從它現在停的地方開始,而且大家共用同樣的變數。'], 'def 收一排():\n    for i in range(get_size()):\n        if can_harvest():\n            harvest()\n        move(Up)\n\nspawn(收一排)\nmove(Right)\n收一排()\nwait_all()\nprint("都做完了")'],
   ['hole', 'syntax', '拼積木的方法', '點一下或拖過去', ['點下方工具箱的積木,會接在黃色線的位置。也可以用拖的。', '點程式裡的積木,就能移動、複製或刪除它。按住一下再拖,可以搬到別的地方。', '方框是空格。點一下空格,選一個要放進去的積木。', '拖到下方的工具箱,就會刪除。'], 'while True:\n    if can_harvest():\n        harvest()\n    move(Up)'],
   ['while', 'syntax', '一直重複', '不會停的重複', ['裡面的積木做完後,會從頭再做一次,按「停止」才會結束。', '裡面至少要放一個動作,不然無人機不會動。'], 'while True:\n    harvest()\n    move(Right)'],
   ['for', 'syntax', '重複…次', '重複固定的次數', ['空格裡可以放數字,也可以放「農田邊長」。', '放「農田邊長」的話,擴建農田之後程式不用改。'], 'for i in range(3):\n    move(Up)\nfor i in range(get_size()):\n    move(Right)'],
@@ -250,6 +251,7 @@ const BK = [
   ['get_crop', 'data', '腳下是…', '檢查腳下種了什麼', ['點「是」可以換成「不是」。', '沒有種東西的耕地是「空地」。'], 'if get_crop() == None:\n    plant(Grass)', ['rice']],
   ['is_tilled', 'data', '腳下是耕地', '檢查翻過土了沒', ['草地不是耕地。'], 'if not is_tilled():\n    till()', ['rice']],
   ['get_item', 'data', '倉庫的…', '查看倉庫裡有多少', ['可以用來決定接下來種什麼。'], 'if get_item(Grass) < 50:\n    print("牧草快用完了")'],
+  ['get_idle', 'data', '閒著的無人機', '現在還能派出去幾台', ['正在執行程式的無人機不算在內,包括自己。', '升級「無人機機隊」可以擁有更多台。'], 'def 幫手():\n    move(Up)\n\nif get_idle() > 0:\n    spawn(幫手)'],
   ['get_water', 'data', '腳下的水量', '0 是全乾,1 是最溼', ['水會慢慢乾掉。'], 'if get_water() < 0.5:\n    water()'],
   ['measure', 'data', '測量結果', '測量腳下成熟的作物', ['番薯:大小,1 到 5。', '鳳梨:旁邊有幾顆成熟的鳳梨,0 到 4。', '茶葉:香氣,1 到 9。', '沒有成熟的作物時沒有結果,不能拿來比大小。先檢查成熟了沒。'], 'if can_harvest():\n    if measure() == 5:\n        harvest()'],
   ['get_x', 'data', '左右位置 x、上下位置 y', '查看無人機的位置', ['左下角是 x = 0、y = 0。往右 x 增加,往上 y 增加。'], 'while get_y() > 0:\n    move(Down)'],
@@ -262,6 +264,7 @@ const BK = [
   ['r_pine', 'recipe', '鳳梨滿額加成', '全部成熟後,跳著採', ['先種滿整片,等全部成熟。', '先採棋盤的黑格,再採白格,將近一半的鳳梨能拿到高額加成。'], Adv('pine', [['grass', 60], ['rice', 60], ['sweet', 60]], { style: 'batch' }), ['rice', 'sweet', 'pine']],
   ['r_tea', 'recipe', '茶葉連擊', '由香到淡,一輪一輪採', ['整片種好,等全部成熟。', '第一輪只採香氣 9 的,下一輪採 8 的,一直到 1。連擊就不會中斷。'], Adv('tea', [['grass', 60], ['rice', 60], ['sweet', 60], ['pine', 60]], { style: 'batch' }), ['rice', 'sweet', 'pine', 'tea']],
   ['away', 'recipe', '離開時也能收成', '關掉遊戲前,讓程式跑著', ['離開遊戲時還在執行的程式,會繼續工作。回來時會補算收成。', '一開始最多補算 1 小時。升級「太陽能充電站」可以延長到 8 小時。', '離開前記得檢查:程式要一直重複,而且不會把種子材料用光。'], Adv('rice', [['grass', 60]], {}), ['rice']],
+  ['r_team', 'recipe', '一支程式指揮兩台', '派一台幫手一起巡田', ['「巡田」是兩台都會做的工作。', '「幫手」先往右飛半片農田再開始,兩台就不會擠在一起。'], 'def 巡田():\n    while True:\n        for i in range(get_size()):\n            if can_harvest():\n                harvest()\n            move(Up)\n        move(Right)\n\ndef 幫手():\n    for i in range(get_size() // 2):\n        move(Right)\n    巡田()\n\nspawn(幫手)\n巡田()'],
   ['fleet', 'recipe', '兩台無人機分工', '一支程式配一台', ['升級「無人機機隊」後,開兩個程式分頁,各按一次執行。', '讓第二台先往右飛半片農田,兩台就不會擠在一起。'], 'for i in range(get_size() // 2):\n    move(Right)\nwhile True:\n    for i in range(get_size()):\n        if can_harvest():\n            harvest()\n        move(Up)\n    move(Right)'],
   ['f_early', 'fix', '收成一直是 0', '作物還沒成熟就採收', ['沒有成熟的作物被採收後會重新長,一直採就永遠長不大。', '把「採收」放進「如果 作物成熟了」裡面。'], 'if can_harvest():\n    harvest()'],
   ['f_none', 'fix', '沒有測量結果', '還沒成熟就拿來比', ['沒有成熟的作物時,「測量結果」是空的,不能比大小。先檢查成熟了沒。'], 'if can_harvest():\n    if measure() >= 5:\n        harvest()'],

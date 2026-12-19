@@ -6,7 +6,7 @@ const K = root.Blocks, { B, CROP, fits, isStmt, hole, num } = K;
 const $ = s => document.querySelector(s), esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const copy = o => JSON.parse(JSON.stringify(o)), E = (t, a, o) => Object.assign({ t }, a && { a }, o), crop = v => ({ t: 'crop', v }), dir = v => ({ t: 'dir', v }), v_ = v => ({ t: 'var', v });
 const CATS = [['act', '動作'], ['loop', '重複'], ['cond', '如果'], ['num', '數值'], ['var', '變數']];
-const REF = { forever: 'while', repeat: 'for', while: 'until', ifelse: 'if', iscrop: 'get_crop', and: 'logic', or: 'logic', not: 'logic', cmp: 'if', arith: 'math', randint: 'math', set: 'variable', change: 'variable', var: 'variable', call: 'def', print2: 'print', continue: 'break', get_y: 'get_x', get_time: 'get_x' };
+const REF = { forever: 'while', repeat: 'for', while: 'until', ifelse: 'if', iscrop: 'get_crop', and: 'logic', or: 'logic', not: 'logic', cmp: 'if', arith: 'math', randint: 'math', set: 'variable', change: 'variable', var: 'variable', call: 'def', print2: 'print', continue: 'break', get_y: 'get_x', get_time: 'get_x', wait_all: 'spawn' };
 
 class BlockUI {
   constructor(h) {
@@ -42,7 +42,9 @@ class BlockUI {
     const l = this.lists().find(x => x.list === this.cur.list); if (!l) { this.cur = this.end(); return this.cursor(); }
     const c = document.createElement('div'); c.className = 'cur'; const kids = [...l.el.children].filter(x => x.matches('.bl')); this.cur.i = Math.min(this.cur.i, kids.length); l.el.insertBefore(c, kids[this.cur.i] || null);
   }
-  paint() { const f = (k, cls) => { const n = this.marks[k] > 0 ? K.atLine(this.tree, this.marks[k]) : null; this.h.ws.querySelectorAll('.' + cls).forEach(e => e.classList.remove(cls)); const e = n && this.el.get(n); if (e) e.classList.add(cls); return e; }; f('run', 'run'); return f('bad', 'bad'); }
+  crew(l) { const k = JSON.stringify(l); if (k === this.crewKey) return; this.crewKey = k; this.mates = l; this.paint(); } // 派出去的無人機做到哪裡:[[行號, 顏色]]
+  paint() { this.h.ws.querySelectorAll('.crew').forEach(e => e.classList.remove('crew')); for (const [line, c] of this.mates || []) { const n = K.atLine(this.tree, line), e = n && this.el.get(n); if (e) { e.classList.add('crew'); e.style.setProperty('--c', c); } }
+    const f = (k, cls) => { const n = this.marks[k] > 0 ? K.atLine(this.tree, this.marks[k]) : null; this.h.ws.querySelectorAll('.' + cls).forEach(e => e.classList.remove(cls)); const e = n && this.el.get(n); if (e) e.classList.add(cls); return e; }; f('run', 'run'); return f('bad', 'bad'); }
   mark(k, line) { if (this.marks[k] === line) return; this.marks[k] = line; this.paint(); }
   reveal(e) { if (!e) return; const w = this.h.ws.getBoundingClientRect(), r = (e.querySelector('.hd') || e).getBoundingClientRect(); if (r.top < w.top + 8) this.h.ws.scrollTop += r.top - w.top - 30; else if (r.bottom > w.bottom - 56) this.h.ws.scrollTop += r.bottom - w.bottom + 80; if (r.left > w.right - 120) this.h.ws.scrollLeft += r.left - w.left - 30; else if (r.left < w.left) this.h.ws.scrollLeft += r.left - w.left - 20; }
   go(line, pick) { const n = K.atLine(this.tree, line); if (!n) return; if (pick) this.select(n); this.reveal(this.el.get(n)); }
@@ -56,8 +58,8 @@ class BlockUI {
       act: [E('harvest'), ...['Up', 'Right', 'Down', 'Left'].slice(0, 2).map(d => E('move', [dir(d)])), E('till'), E('plant', [last]), E('water'), E('wait', [num(1)]), E('print', [{ t: 'text', v: '你好' }]), E('print2', [{ t: 'text', v: '牧草' }, E('get_item', [crop('Grass')])])],
       loop: [E('forever', null, { b: [] }), E('repeat', [E('get_size')], { b: [] }), E('repeat', [num(3)], { b: [] }), E('while', [H()], { b: [] }), E('break')],
       cond: [E('if', [H()], { b: [] }), E('ifelse', [H()], { b: [], c: [] }), E('can_harvest'), ...(has ? [E('iscrop', [last], { o: '==' }), E('iscrop', [{ t: 'none' }], { o: '==' }), E('is_tilled')] : []), E('cmp', [E('get_item', [crop('Grass')]), num(50)], { o: '<' }), E('cmp', [H(), num(0)], { o: '==' }), E('and', [H(), H()]), E('or', [H(), H()]), E('not', [H()])],
-      num: [E('get_item', [last]), E('get_size'), E('get_x'), E('get_y'), E('get_water'), ...(has ? [E('measure')] : []), E('arith', [H(), num(1)], { o: '+' }), E('randint', [num(1), num(6)]), E('get_time')],
-      var: [E('set', [num(0)], { v: v0 }), E('change', [num(1)], { v: v0, o: '+' }), ...vs.map(v_), E('def', null, { v: this.fresh('我的指令', K.defNames(this.tree)), b: [] }), ...K.defNames(this.tree).map(v => E('call', null, { v }))]
+      num: [E('get_item', [last]), E('get_size'), E('get_x'), E('get_y'), E('get_water'), ...(has ? [E('measure')] : []), E('arith', [H(), num(1)], { o: '+' }), E('randint', [num(1), num(6)]), E('get_time'), E('get_idle')],
+      var: [E('set', [num(0)], { v: v0 }), E('change', [num(1)], { v: v0, o: '+' }), ...vs.map(v_), E('def', null, { v: this.fresh('我的指令', K.defNames(this.tree)), b: [] }), ...K.defNames(this.tree).flatMap(v => [E('call', null, { v }), E('spawn', null, { v })]), E('wait_all')]
     }[this.cat];
     return r.filter(n => this.open(n));
   }
@@ -116,7 +118,7 @@ class BlockUI {
     const plain = (l, cls = '') => `<div class="plain ${cls}">${l.map(([x, t, on]) => `<button data-p="${opt(x)}" class="${on ? 'on' : ''}">${t}</button>`).join('')}</div>`;
     const crops = none => plain([...this.crops().map(v => [crop(v), `<img src="${this.h.icons[{ Grass: 'grass', Rice: 'rice', SweetPotato: 'sweet', Pineapple: 'pine', Tea: 'tea' }[v]]}" alt="">${CROP[v]}`, now && now.v === v]), ...(none ? [[{ t: 'none' }, '空地', now && now.t === 'none']] : [])], 'pics');
     const field = (type, val, label) => `<form class="fld" data-f="${type}"><input id="bin" aria-label="${label}" ${type === 'num' ? 'type="text" inputmode="decimal"' : 'type="text" maxlength="24"'} value="${esc(val)}"><button class="btn" type="submit">${label}</button></form>`;
-    const nums = () => { const c = this.crops(); return [E('get_size'), ...c.map(v => E('get_item', [crop(v)])), ...(c.length > 1 ? [E('measure')] : []), E('get_water'), E('get_x'), E('get_y'), E('get_time'), ...K.vars(this.tree).map(v_)]; };
+    const nums = () => { const c = this.crops(); return [E('get_size'), ...c.map(v => E('get_item', [crop(v)])), ...(c.length > 1 ? [E('measure')] : []), E('get_water'), E('get_x'), E('get_y'), E('get_time'), E('get_idle'), ...K.vars(this.tree).map(v_)]; };
     const bools = () => { const c = this.crops(), m = c.length > 1; return [E('can_harvest'), ...(m ? [E('iscrop', [{ t: 'none' }], { o: '==' }), E('iscrop', [crop(c[c.length - 1])], { o: '==' }), E('is_tilled')] : []), E('cmp', [E('get_item', [crop('Grass')]), num(50)], { o: '<' }), ...(m ? [E('cmp', [E('measure'), num(5)], { o: '==' })] : []), E('cmp', [E('get_water'), num(.5)], { o: '<' }), E('cmp', [hole(), num(0)], { o: '==' })]; };
     let title = '選一個', html = '';
     if (kind === 'dir') { title = '往哪個方向?'; html = plain(Object.keys(K.DIR).map(d => [dir(d), K.arrow(d) + K.DIR[d], now.v === d]), 'dirs'); }
@@ -127,7 +129,7 @@ class BlockUI {
     else if (kind === 'op' || kind === 'cop') { title = kind === 'op' ? '怎麼算?' : '怎麼比?'; const m = kind === 'op' ? K.ARITH : K.CMP; html = plain(Object.keys(m).map(o => [o, m[o], o === now])); }
     else if (kind === 'name') { title = '哪個變數?'; html = (vs.length ? plain(vs.map(v => [v, esc(v)])) : '') + '<h4>取一個新名字</h4>' + field('name', '', '使用這個名字'); }
     else if (kind === 'def') { title = '新指令的名字'; html = field('def', now, '改名'); this.node = node; }
-    else if (kind === 'call') { title = '做哪個新指令?'; html = plain(K.defNames(this.tree).map(v => [v, esc(v), v === now])); }
+    else if (kind === 'call') { title = node.t === 'spawn' ? '派另一台做哪個新指令?' : '做哪個新指令?'; html = plain(K.defNames(this.tree).map(v => [v, esc(v), v === now])); }
     if (now && now.t && now.t !== 'hole' && !['dir', 'crop', 'what'].includes(kind)) html += `<div class="acts"><button class="btn alt" data-p="${opt(hole())}">清空這一格</button></div>`;
     this.h.sheet(title, html);
     const f = $('#sheet form'); if (f) { f.addEventListener('submit', e => { e.preventDefault(); this.typed(f.dataset.f, $('#bin').value.trim()); }); if (kind === 'name' || kind === 'def') $('#bin').select(); }
@@ -140,7 +142,7 @@ class BlockUI {
     const old = f === 'def' ? this.node.v : null; if (v === old) return this.h.close();
     const L = this.h.lib(); if (!/^[\p{L}_][\p{L}\p{N}_]*$/u.test(v) || v === K.HOLE) return this.h.toast('名字只能用文字、數字和底線,而且不能用數字開頭', true);
     if (Lang.KEYWORDS.has(v) || Lang.PYNAMES.includes(v) || L.funcs[v] || L.consts[v] || (f === 'def' ? K.vars(this.tree).concat(K.defNames(this.tree)) : K.defNames(this.tree)).includes(v)) return this.h.toast(`「${v}」已經有別的用途,換一個名字`, true);
-    if (old) K.walk(this.tree, n => { if (n.t === 'call' && n.v === old) n.v = v; }); ok(v);
+    if (old) K.walk(this.tree, n => { if ((n.t === 'call' || n.t === 'spawn') && n.v === old) n.v = v; }); ok(v);
   }
 
   /* ---------- 拖曳 ----------

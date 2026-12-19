@@ -612,9 +612,17 @@ class Parser {
       const f = lib.funcs[c.f.id] || PY[c.f.id]; if (!f) return;
       const n = c.args.length, tok = { line: c.line, col: c.f.col, end: c.endCol };
       const ex = f.ex || c.f.id + '()', fx = s => c.f.sub || c.args.some(a => a.line !== c.line) ? undefined : this.fixRep(tok, tok, s);
-      if (n < f.min && !c.kw.length) throw this.err(tok, { title: `${c.f.id} 的括號裡少了東西`, msg: f.need || `${c.f.id} 至少需要 ${f.min} 個資料,這裡給了 ${n} 個。`, hint: `例如 ${ex}`, fix: n === 0 && lib.funcs[c.f.id] ? fx(ex) : undefined, ref: lib.funcs[c.f.id] ? c.f.id : 'builtin' });
+      if (n < f.min && !c.kw.length) throw this.err(tok, { title: `${c.f.id} 的括號裡少了東西`, msg: f.need || `${c.f.id} 至少需要 ${f.min} 個資料,這裡給了 ${n} 個。`, hint: `例如 ${ex}`, fix: n === 0 && lib.funcs[c.f.id] && f.arg !== 'fn' ? fx(ex) : undefined, ref: lib.funcs[c.f.id] ? c.f.id : 'builtin' });
       if (n > f.max) throw this.err(tok, { title: `${c.f.id} 的括號裡放太多東西`, msg: f.max === 0 ? `${c.f.id} 不需要任何資料,括號要留空。` : `${c.f.id} 最多只能放 ${f.max} 個資料,這裡給了 ${n} 個。`, hint: `例如 ${ex}`, fix: f.max === 0 ? fx(c.f.id + '()') : undefined, ref: lib.funcs[c.f.id] ? c.f.id : 'builtin' });
       const a = c.args[0];
+      if (f.arg === 'fn') {
+        if (a && a.k === 'Call' && a.f.k === 'Name') {
+          const own = a.line === c.line && !a.f.sub ? this.text(a.line).slice(a.f.col + a.f.id.length, a.endCol).trim().slice(1, -1).trim() : null;
+          throw this.err(tok, spawnCall(c.f.id, a.f.id, own, own === null || c.args.some(x => x.line !== c.line) ? null : this.text(c.line).slice(a.endCol, c.endCol), fx));
+        }
+        if (a && ['Str', 'Num', 'List', 'Const', 'FStr', 'Dict', 'Tuple'].includes(a.k)) throw this.err(tok, { title: `${c.f.id} 需要一個函式`, msg: a.k === 'Str' ? '函式的名稱不用加引號。' : f.need, hint: `例如 ${ex}`, fix: a.k === 'Str' && this.assigned.has(a.v) && c.args.length === 1 ? fx(`${c.f.id}(${a.v})`) : undefined, ref: c.f.id });
+        return;
+      }
       if (f.arg && a && a.k === 'Str') {
         const hit = Object.keys(lib.consts).filter(k => lib.consts[k].value.kind === f.arg), s = hit.includes(NAME_ALIAS[a.v.toLowerCase()]) ? NAME_ALIAS[a.v.toLowerCase()] : near(a.v, hit);
         throw this.err(tok, { title: `${f.arg === 'dir' ? '方向' : '作物'}不用加引號`, msg: `${s || (f.arg === 'dir' ? 'Up' : 'Rice')} 是遊戲內建的名稱,加了引號就變成普通文字。`, hint: `寫成 ${c.f.id}(${s || (f.arg === 'dir' ? 'Up' : 'Rice')})`, fix: s ? fx(`${c.f.id}(${s})`) : undefined, ref: c.f.id });
@@ -623,6 +631,12 @@ class Parser {
     this.late.forEach(add);
     if (errs.length) throw errs.sort((a, b) => a.line - b.line || a.col - b.col)[0];
   }
+}
+
+// spawn(work(3)) 會先自己做完 work,再把結果拿去派。應該寫成 spawn(work, 3)
+function spawnCall(cmd, name, own, rest, fx) {
+  const good = own === null || rest === null ? null : `${cmd}(${name}${own ? ', ' + own : ''}${rest}`;
+  return { title: `${name} 後面不要加括號`, msg: `加了括號,就會由這台無人機自己先做完 ${name},而不是派出去。`, hint: `只寫函式的名稱,要給它的資料接在後面,例如 ${good || `${cmd}(${name}, 1)`}`, fix: good ? fx(good) : undefined, ref: cmd };
 }
 
 /* ---------- 值與工具 ---------- */
@@ -818,6 +832,14 @@ class Interp {
     try { yield* this.body(this.prog.body, this.g); if (this.buf) { this.host.print(this.buf, this.line); this.buf = ''; } }
     catch (e) { throw this.wrap(e); }
   }
+  /* 併發:派給另一台無人機的工作。和原本的程式共用外面的變數,但有自己的行號和呼叫深度 */
+  fork(host, line) { const t = new Interp(this.prog, host, this.lib); t.g = this.g; t.line = line; return t; }
+  *task(f, args, line) {
+    try {
+      if (f instanceof Fn) yield* this.invoke(f, args, {}, line); else { const r = this.host.call(f.name, args, line); if (r.dur) yield r.dur; }
+      if (this.buf) { this.host.print(this.buf, this.line); this.buf = ''; }
+    } catch (e) { if (e.rt && e.ref === 'def' && e.hint) e.hint = e.hint.replace(`寫成 ${f.name}(`, `寫成 spawn(${f.name}, `); throw this.wrap(e); }
+  }
   wrap(e) {
     if (e.isLang) return e;
     if (e.rt) return new LangError({ kind: 'runtime', line: e.line || this.line, title: e.title, msg: e.msg, hint: e.hint, ref: e.ref, fix: e.fix });
@@ -844,7 +866,7 @@ class Interp {
   }
   *ex(s, env) {
     switch (s.k) {
-      case 'Expr': yield* this.ev(s.v, env); return;
+      case 'Expr': this.alone = s.v; yield* this.ev(s.v, env); return; // alone:這個呼叫的結果沒有人用
       case 'Assign': { const v = yield* this.ev(s.v, env); for (const t of s.targets) yield* this.store(t, v, env); return; }
       case 'Aug': {
         if (s.target.k === 'Name') { const a = this.load(s.target, env), b = yield* this.ev(s.v, env); this.line = s.line; this.set(s.target.id, binop(s.op, a, b), env); return; }
@@ -1022,9 +1044,10 @@ class Interp {
     if (f instanceof Native) {
       yield 0;
       if (!f.py) {
-        const r = this.host.call(f.name, args, n.line);
-        if (r.v !== undefined) this.note(n.line, `${f.name}(${args.map(x => peek(x, this.lang)).join(', ')}) ➜ ${peek(r.v, this.lang)}`, true);
+        const r = this.host.call(f.name, args, n.line, this.alone === n);
+        if (r.v !== undefined) this.note(n.line, `${f.name}(${args.map(x => x instanceof Fn || x instanceof Native ? x.name : peek(x, this.lang)).join(', ')}) ➜ ${peek(r.v, this.lang)}`, true);
         if (r.dur) yield r.dur;
+        while (r.until && !r.until()) yield .05; // 等其他無人機
         return r.v === undefined ? null : r.v;
       }
       if (f.name === 'print' && n.more) { this.buf = (this.buf || '') + args.map(a => show(a, this.lang)).join(' '); if (this.buf.length < 400) return null; const b = this.buf; this.buf = ''; return this.host.print(b, n.line), null; } // 沒有換行:先留著,和下一次一起印
@@ -1080,7 +1103,7 @@ function applyFix(src, fix) {
   if (fix.type === 'insert') l.splice(fix.line - 1, 0, fix.text); else l[fix.line - 1] = fix.text;
   return l.join('\n');
 }
-const inner = { PY, Dict, Tuple, tup, Fn, Native, LANGM, eq, cmp, iter, contains, idx, binop, deep, show, truthy, isNum, needNum, FW, isFW, toHalf, halfwidth, lev, ins, rep, indentOf, NAME_ALIAS };
+const inner = { spawnCall, PY, Dict, Tuple, tup, Fn, Native, LANGM, eq, cmp, iter, contains, idx, binop, deep, show, truthy, isNum, needNum, FW, isFW, toHalf, halfwidth, lev, ins, rep, indentOf, NAME_ALIAS };
 const api = { STEP, inner, show, peek, compile, applyFix, Interp, LangError, RT, KEYWORDS, PYNAMES: Object.keys(PY), str, typeName, near };
 if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.Lang = api;
 })(typeof self !== 'undefined' ? self : this);

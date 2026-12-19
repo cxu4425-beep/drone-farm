@@ -21,16 +21,16 @@ const B = {
   break: { c: 'loop', k: 's', p: ['跳出重複'] }, continue: { c: 'loop', k: 's', p: ['直接跳到下一圈'] },
   if: { c: 'cond', k: 'b', p: ['如果', S('bool', 0), '就'] }, ifelse: { c: 'cond', k: 'e', p: ['如果', S('bool', 0), '就'] },
   set: { c: 'var', k: 's', p: ['把', S('name', 'v'), '設成', S('any', 0)] }, change: { c: 'var', k: 's', p: ['把', S('name', 'v'), S('pm', 'o'), S('num', 0)] },
-  def: { c: 'def', k: 'b', p: ['新指令', S('def', 'v')] }, call: { c: 'def', k: 's', p: ['做', S('call', 'v')] },
+  def: { c: 'def', k: 'b', p: ['新指令', S('def', 'v')] }, call: { c: 'def', k: 's', p: ['做', S('call', 'v')] }, spawn: { c: 'def', k: 's', p: ['派另一台做', S('call', 'v')] }, wait_all: { c: 'def', k: 's', p: ['等派出去的都做完'] },
   can_harvest: { c: 'cond', k: 'q', p: ['作物成熟了'] }, is_tilled: { c: 'cond', k: 'q', p: ['腳下是耕地'] }, iscrop: { c: 'cond', k: 'q', p: ['腳下', S('isn', 'o'), S('what', 0)] },
   cmp: { c: 'cond', k: 'q', p: [S('any', 0), S('cop', 'o'), S('any', 1)] }, and: { c: 'cond', k: 'q', p: [S('bool', 0), '而且', S('bool', 1)] }, or: { c: 'cond', k: 'q', p: [S('bool', 0), '或', S('bool', 1)] }, not: { c: 'cond', k: 'q', p: [S('bool', 0), '不成立'] },
   get_x: { c: 'num', k: 'x', p: ['左右位置 x'] }, get_y: { c: 'num', k: 'x', p: ['上下位置 y'] }, get_size: { c: 'num', k: 'x', p: ['農田邊長'] }, get_item: { c: 'num', k: 'x', p: ['倉庫的', S('crop', 0)] },
-  get_water: { c: 'num', k: 'x', p: ['腳下的水量'] }, measure: { c: 'num', k: 'x', p: ['測量結果'] }, get_time: { c: 'num', k: 'x', p: ['經過的秒數'] }, get_crop: { c: 'num', k: 'x', p: ['腳下的作物'] },
+  get_water: { c: 'num', k: 'x', p: ['腳下的水量'] }, measure: { c: 'num', k: 'x', p: ['測量結果'] }, get_time: { c: 'num', k: 'x', p: ['經過的秒數'] }, get_idle: { c: 'num', k: 'x', p: ['閒著的無人機'] }, get_crop: { c: 'num', k: 'x', p: ['腳下的作物'] },
   arith: { c: 'num', k: 'x', p: [S('num', 0), S('op', 'o'), S('num', 1)] }, randint: { c: 'num', k: 'x', p: ['亂數', S('num', 0), '到', S('num', 1)] }, var: { c: 'var', k: 'x', p: [] }
 };
 const isStmt = t => B[t] && 'sbe'.includes(B[t].k), hole = () => ({ t: 'hole' }), num = v => ({ t: 'num', v });
 // 這個空格能不能放這種積木
-const VALUE = ['get_x', 'get_y', 'get_size', 'get_item', 'get_water', 'measure', 'get_time', 'arith', 'randint', 'var', 'num'];
+const VALUE = ['get_x', 'get_y', 'get_size', 'get_item', 'get_water', 'measure', 'get_time', 'get_idle', 'arith', 'randint', 'var', 'num'];
 function fits(kind, t) {
   const q = B[t] && B[t].k === 'q';
   if (kind === 'bool') return q; if (kind === 'num') return VALUE.includes(t); if (kind === 'crop') return t === 'crop' || t === 'var'; if (kind === 'what') return t === 'crop' || t === 'var' || t === 'none'; if (kind === 'dir') return t === 'dir';
@@ -39,6 +39,7 @@ function fits(kind, t) {
 
 /* ---------- 文字 → 積木 ---------- */
 class Cannot extends Error {}
+const known = n => n === HOLE || !!(B[n] || FN[n] || CROP[n] || DIR[n]) || Lang.PYNAMES.includes(n);
 const no = w => { throw new Cannot(w); };
 function parse(src) {
   const r = Lang.compile(src, { funcs: { __proto__: null }, consts: { __proto__: null } }, true); if (r.error) no('syntax');
@@ -70,6 +71,8 @@ function parse(src) {
       case 'Expr': { const e = s.v; if (e.k !== 'Call' || e.f.k !== 'Name' || e.kw.length) no('expr'); const n = e.f.id;
         if (n === 'print') { if (!e.args.length || e.args.length > 2) no('print'); return { t: e.args.length > 1 ? 'print2' : 'print', a: e.args.map(ex) }; }
         if (defs.has(n)) { if (e.args.length) no('args'); return { t: 'call', v: n }; }
+        if (n === 'spawn') return e.args.length === 1 && e.args[0].k === 'Name' && (defs.has(e.args[0].id) || !known(e.args[0].id)) ? { t: n, v: e.args[0].id } : no(n); if (n === 'wait_all') return e.args.length ? no(n) : { t: n };
+        if (!known(n) && !e.args.length) return { t: 'call', v: n }; // 「新指令」被刪掉了,先留著讓玩家看到提示
         if (!B[n] || B[n].k !== 's' || B[n].c !== 'act' || B[n].p.filter(p => p.kind).length !== e.args.length) no(n); return e.args.length ? { t: n, a: e.args.map(ex) } : { t: n }; }
     } return no(s.k);
   };
@@ -110,7 +113,7 @@ function toSrc(tree) {
         case 'repeat': head(`for ${loopVar(n, up)} in range(${expr(a[0])}):`); inner(n.b); break;
         case 'if': case 'ifelse': head(`if ${expr(a[0])}:`); inner(n.b); if (n.t === 'ifelse') { out.push(i + 'else:'); inner(n.c); } break;
         case 'def': { head(`def ${n.v}():`); const g = new Set(); walk(n.b, x => { if (x.t === 'set' || x.t === 'change') g.add(x.v); }); if (g.size) out.push(i + '    global ' + [...g].join(', ')); inner(n.b); break; }
-        case 'call': head(n.v + '()'); break; case 'set': head(`${n.v} = ${expr(a[0])}`); break; case 'change': head(`${n.v} ${n.o}= ${expr(a[0])}`); break;
+        case 'call': head(n.v + '()'); break; case 'spawn': head(`spawn(${n.v})`); break; case 'set': head(`${n.v} = ${expr(a[0])}`); break; case 'change': head(`${n.v} ${n.o}= ${expr(a[0])}`); break;
         case 'print': case 'print2': head(`print(${a.map(x => expr(x)).join(', ')})`); break; case 'break': case 'continue': head(n.t); break;
         default: head(`${n.t}(${a.map(x => expr(x)).join(', ')})`);
       }
@@ -126,7 +129,7 @@ function text(n) { // 一個積木上的字
   return B[n.t].p.map(p => typeof p === 'string' ? p : typeof p.at === 'number' ? text(n.a[p.at]) : word(p.kind, n[p.at])).join(' ');
 }
 const word = (k, v) => ({ cop: CMP, op: ARITH, isn: { '==': '是', '!=': '不是' }, pm: { '+': '增加', '-': '減少' } }[k] || { __proto__: null })[v] || v;
-const FN = { can_harvest: '作物成熟了', is_tilled: '腳下是耕地', get_crop: '腳下的作物', get_water: '腳下的水量', measure: '測量結果', get_x: '左右位置 x', get_y: '上下位置 y', get_size: '農田邊長', get_time: '經過的秒數', harvest: '採收', till: '翻土', water: '澆水', move: '飛 1 格', plant: '種下', get_item: '倉庫的數量', wait: '等幾秒', print: '說', random: '亂數', randint: '亂數' };
+const FN = { can_harvest: '作物成熟了', is_tilled: '腳下是耕地', get_crop: '腳下的作物', get_water: '腳下的水量', measure: '測量結果', get_x: '左右位置 x', get_y: '上下位置 y', get_size: '農田邊長', get_time: '經過的秒數', harvest: '採收', till: '翻土', water: '澆水', move: '飛 1 格', plant: '種下', get_item: '倉庫的數量', wait: '等幾秒', print: '說', random: '亂數', randint: '亂數', spawn: '派另一台做', wait_all: '等派出去的都做完', get_idle: '閒著的無人機' };
 // 提示文字裡出現的程式碼,換成積木上的字
 function say(s) {
   if (!s) return s;
@@ -139,7 +142,7 @@ function say(s) {
     [/用 print 把兩邊印出來/g, '用「說」把兩邊顯示出來'], [/你是不是想寫 [^?]+\?/g, '在程式的最上面放一個「把它設成 0」的積木。'],
     [/plant\(Grass\)/g, '「種下 牧草」'], [/plant\((\w+)\)/g, (m, c) => `「種下 ${CROP[c] || c}」`], [/move\((\w+)\)/g, (m, d) => `「往 ${DIR[d] || d} 飛 1 格」`], [/wait\(([\d.]+)\)/g, '「等 $1 秒」'], [/get_item\((\w+)\)/g, (m, c) => `「倉庫的 ${CROP[c] || c}」`],
     [/if get_crop\(\) == None:/g, '「如果 腳下 是 空地」'], [/while True:/g, '「一直重複」'], [/if not (\w+)\(\):/g, (m, f) => `「如果 ${FN[f] || f} 不成立」`], [/if (\w+)\(\):/g, (m, f) => `「如果 ${FN[f] || f}」`], [/len\(\w*\)/g, '數量'],
-    [/measure\(\) 變成/g, '「測量結果」變成'], [/(\w+)\(\)/g, (m, f) => FN[f] ? `「${FN[f]}」` : `「${f}」`], [/「?\b(plant|move|wait|print|get_item|till|water|harvest|measure|get_water|can_harvest|is_tilled|get_crop|range)\b」?/g, (m, f) => `「${FN[f] || '重複'}」`],
+    [/measure\(\) 變成/g, '「測量結果」變成'], [/(\w+)\(\)/g, (m, f) => FN[f] ? `「${FN[f]}」` : `「${f}」`], [/「?\b(plant|move|wait|print|get_item|till|water|harvest|measure|get_water|can_harvest|is_tilled|get_crop|range|spawn|wait_all|get_idle)\b」?/g, (m, f) => `「${FN[f] || '重複'}」`],
     [/\bNone\b(\([^)]*\))?/g, '「沒有值」'], [/\bTrue\b/g, '成立'], [/\bFalse\b/g, '不成立'], [/縮排的部分/g, '裡面的積木'], [/迴圈裡面/g, '「重複」裡面'], [/離開迴圈/g, '離開重複'], [/迴圈跑完了/g, '重複完了'], [/迴圈/g, '重複'], [/把這行刪掉/g, '把這塊積木拿掉'], [/第 \d+ 行的 def (\S+)/g, '新指令 $1'], [/用 def 把/g, '用「新指令」把'], [/\bdef\b/g, '「新指令」'], [/用 for /g, '用「重複」'], [/這一行/g, '這塊積木'], [/程式碼/g, '積木'],
     [/」\s*」/g, '」'], [/「\s*「/g, '「'], [/」 (?=[\u3400-\u9fff])/g, '」'], [/([\u3400-\u9fff]) 「/g, '$1「']
   ];
@@ -147,7 +150,7 @@ function say(s) {
   return s.replace(/\b(Grass|Rice|SweetPotato|Pineapple|Tea)\b/g, m => CROP[m]).replace(/\b(Up|Down|Left|Right)\b/g, m => DIR[m]);
 }
 // 逐步執行時顯示的程式片段,例如 get_item(Grass) ➜ 12
-const trace = s => s.replace(/^(harvest|move|till|plant|water)\((.*)\) ➜ (True|False)$/, (m, f, a, r) => `${FN[f]}${a ? ' ' + a : ''} ➜ ${r === 'True' ? '成功' : '沒有作用'}`).replace(/(\w+)\(([^()]*)\)/g, (m, f, a) => FN[f] ? FN[f] + (a ? ' ' + a : '') : `做 ${f}`).replace(/\b(Grass|Rice|SweetPotato|Pineapple|Tea)\b/g, m => CROP[m]).replace(/\b(Up|Down|Left|Right)\b/g, m => DIR[m]).replace(/\bTrue\b/g, '是').replace(/\bFalse\b/g, '不是').replace(/\bNone\b/g, '沒有');
+const trace = s => s.replace(/^(harvest|move|till|plant|water|spawn)\((.*)\) ➜ (True|False)$/, (m, f, a, r) => `${FN[f]}${a ? ' ' + a : ''} ➜ ${r === 'True' ? '成功' : '沒有作用'}`).replace(/(\w+)\(([^()]*)\)/g, (m, f, a) => FN[f] ? FN[f] + (a ? ' ' + a : '') : `做 ${f}`).replace(/\b(Grass|Rice|SweetPotato|Pineapple|Tea)\b/g, m => CROP[m]).replace(/\b(Up|Down|Left|Right)\b/g, m => DIR[m]).replace(/\bTrue\b/g, '是').replace(/\bFalse\b/g, '不是').replace(/\bNone\b/g, '沒有');
 
 /* ---------- 編譯:先找空格,再交給一般的編譯器 ---------- */
 function compile(src, lib) {
@@ -155,7 +158,7 @@ function compile(src, lib) {
   if (i >= 0) return { prog: null, error: new Lang.LangError({ kind: 'syntax', line: i + 1, title: '積木上還有空格', msg: '無人機不知道這個空格裡要放什麼。', hint: '點一下閃爍的空格,選一個要放進去的積木。', ref: 'hole' }) };
   const r = Lang.compile(src, lib), e = r.error, m = e && /^找不到「([^」]+)」$/.exec(e.title);
   if (m) { // 積木不會打錯字,所以一定是少了設定它的那一塊
-    const call = new RegExp(`^\\s*${m[1]}\\(\\)`, 'u').test(src.split('\n')[e.line - 1]);
+    const call = new RegExp(`^\\s*(spawn\\()?${m[1]}(\\(\\)|\\))`, 'u').test(src.split('\n')[e.line - 1]);
     if (call) Object.assign(e, { title: `沒有叫做「${m[1]}」的新指令`, msg: '「新指令」的積木可能被刪掉或改名了。', hint: '重新放一個同名的「新指令」,或把這塊積木拿掉。', fix: undefined, ref: 'def' });
     else Object.assign(e, { title: `還沒有設定「${m[1]}」`, msg: `程式要用「${m[1]}」,但沒有積木給過它一個值。`, hint: `在最上面放一個「把 ${m[1]} 設成 0」。`, fix: { type: 'insert', line: 1, text: m[1] + ' = 0' }, ref: 'variable' });
   } else if (e) e.fix = undefined;

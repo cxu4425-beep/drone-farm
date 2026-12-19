@@ -4,7 +4,7 @@ const { Game, newState, migrate, MISSIONS, UPS, ITEMS } = require('../src/game.j
 const { CODEX, ALIAS } = require('../src/data.js');
 let ok = 0, bad = 0;
 const t = (n, c, x) => { if (c) ok++; else { bad++; console.log('FAIL', n, x === undefined ? '' : x); } };
-function world(all) { const S = newState(); if (all) { UPS.forEach(u => { if (u.max === 1 && u.id !== 'fest') S.up[u.id] = 1; }); S.up.field = 2; S.up.speed = 4; ITEMS.forEach(i => S.items[i] = 5000); } S.mission = 99; return S; }
+function world(all) { const S = newState(); if (all) { UPS.forEach(u => { if (u.max === 1 && u.id !== 'fest') S.up[u.id] = 1; }); S.up.field = 2; S.up.speed = 4; S.up.fleet = 2; ITEMS.forEach(i => S.items[i] = 5000); } S.mission = 99; return S; }
 function run(src, sec = 30, all = true, S) {
   S = S || world(all); const logs = []; let err = null, done = false;
   const g = new Game(S, { log: (k, m, l) => logs.push(k === 'print' ? m : '!' + m), end: (p, e, d) => { err = e; done = !!d; } });
@@ -128,4 +128,21 @@ t('locked', run('plant(Rice)', 1, false).err.title.includes('還沒解鎖'));
 t('spin', run('while True:\n    x = 1', 60).logs.some(x => x.includes('空轉')));
 { const r = run(CODEX.find(c => c.id === 'r_pine').ex, 200); const S = migrate(JSON.parse(JSON.stringify(r.S))); new Game(S).tick(.1); t('save', S.grid.length === 5); t('fullPine', r.S.stat.fullPine); }
 t('tea combo', run(CODEX.find(c => c.id === 'r_tea').ex, 120).S.stat.bestTea >= 8);
+// ---- 併發:派其他無人機做事 ----
+{
+  const W = 'def work(n):\n    for i in range(n):\n        move(Up)\n    print("ok", n)\n', go = (src, fleet = 2, ev) => { const S = world(true); S.up.fleet = fleet; S.progs[0].src = src; const logs = [], ends = [], g = new Game(S, Object.assign({ log: (k, m) => logs.push(k === 'print' ? m : '!' + m), end: (p, e, d) => ends.push([p, e && e.line, !!d]) }, ev)), r = g.start(0); return { S, g, logs, ends, r, sec(n) { for (let i = 0; i < n * 30; i++) g.tick(1 / 30); return this; } }; };
+  const eq = (n, a, b) => t(n, JSON.stringify(a) === JSON.stringify(b), JSON.stringify(a)), busy = g => g.drones.filter(d => d.run).length;
+  { const w = go(W + 'print(get_idle(), spawn(work, 10), spawn(work, 5), spawn(work, 1), get_idle())\nwait_all()\nprint("all")').sec(5); eq('crew', [w.logs, w.ends, busy(w.g), w.S.stat.two], [['2 True True False 0', 'ok 5', 'ok 10', 'all'], [[0, null, true]], 0, true]); }
+  { const w = go(W + 'spawn(work, 20)\nspawn(work, 20)\nmove(Up)'), a = w.g.speed(); w.sec(25 / a); t('crew at the same time', !w.g.runOf(0) && w.S.stat.moves === 41, w.S.stat.moves); } // 41 步在 25 步的時間內做完
+  { const w = go(W + 'for i in range(4):\n    spawn(work, 2)\nprint("end")').sec(3); eq('crew full', w.logs, ['!沒有閒著的無人機,這個工作沒有派出去', 'end', 'ok 2', 'ok 2']); }
+  eq('crew handled false', go(W + 'if not spawn(work, 1):\n    work(1)\nok = spawn(work, 1)', 0).r.error.title, '「spawn」還沒解鎖'); eq('crew no warn', go(W + 'for i in range(4):\n    if not spawn(work, 1):\n        work(1)').sec(3).logs, ['ok 1', 'ok 1', 'ok 1', 'ok 1']);
+  { const w = go('def a():\n    wait(1)\n    print("a")\ndef b():\n    spawn(a)\n    print("b")\nspawn(b)\nwait_all()\nprint("end")').sec(3); eq('crew nested', w.logs, ['b', 'a', 'end']); }
+  { const w = go('def bad():\n    move(Up)\n    x = 1 / 0\nspawn(bad)\nwhile True:\n    move(Up)').sec(3); eq('crew error stops all', [w.ends, busy(w.g)], [[[0, 3, false]], 0]); }
+  { const w = go('def f():\n    while True:\n        move(Up)\nspawn(f)\nspawn(f)'); w.sec(2); t('crew keeps running', busy(w.g) === 3 && w.g.runOf(0).run.over && w.g.crew(0).length === 2 && w.g.working()); w.g.stop(0); eq('crew stop', [busy(w.g), w.ends], [0, [[0, null, false]]]); w.S.progs.push({ name: 'b', src: 'while True:\n    move(Up)' }); t('drones free again', !!w.g.start(1).drone); t('restart', !!w.g.start(0).drone && w.sec(1) && busy(w.g) === 3); w.g.stopAll(); t('stop all', busy(w.g) === 0); }
+  { const w = go('n = 0\ndef add():\n    global n\n    k = 5\n    for i in range(10):\n        n += 1\nk = 1\nspawn(add)\nspawn(add)\nwait_all()\nprint(n, k)').sec(2); eq('crew shares globals', w.logs, ['20 1']); }
+  eq('crew commands', go('spawn(harvest)\nspawn(move, Up)\nwait_all()\nprint(1)').sec(2).logs, ['1']); t('crew sweep', go(W.replace('def', 'def') + CODEX.find(c => c.id === 'r_team').ex).sec(30).S.stat.sweep);
+  { const w = go('def f():\n    while True:\n        move(Up)\nspawn(f)\nwait(0)\nwait(0)\nwait_all()'); w.g.stop(0); w.g.start(0, true); const R = () => w.g.runOf(0).run, to = () => { w.g.step(0); for (let i = 0; i < 90 && !R().paused; i++) w.g.tick(1 / 30); }; for (let i = 0; i < 9 && !R().paused; i++) w.g.tick(1 / 30); to(); to(); t('crew step line', R().paused && w.g.crew(0).length === 1, R().it.line); w.sec(1); const m = w.S.stat.moves; w.sec(2); t('crew waits while paused', w.S.stat.moves === m, w.S.stat.moves - m); t('stepping crew not working', !w.g.working()); w.g.resume(0); w.sec(1); t('crew resumes', w.S.stat.moves > m); }
+  { const w = go(CODEX.find(c => c.id === 'r_team').ex), one = go(CODEX.find(c => c.id === 'r_team').ex.replace('not spawn(work, x)', 'True')); const a = w.g.away(3600, 1e9), b = one.g.away(3600, 1e9); while (!a.next().done); while (!b.next().done); t('crew away', w.S.stat.harvests > one.S.stat.harvests * 1.3 && busy(w.g) >= 1, [w.S.stat.harvests, one.S.stat.harvests]); const s = JSON.stringify(w.S); t('crew save', !/"run"/.test(s)); }
+  for (const [s, line, key, fix] of [['spawn(work(3))', 5, '不要加括號', 'spawn(work, 3)'], ['x = spawn(work(), 1)', 5, '不要加括號', 'x = spawn(work, 1)'], ['spawn("work")', 5, '需要一個函式', 'spawn(work)'], ['spawn()', 5, '少了東西'], ['spawn(work)', 5, '少了參數'], ['x = 3\nspawn(x)', 6, '需要一個函式'], ['spawn(print)', 5, '需要一個函式'], ['spawn(3)', 5, '需要一個函式'], ['spawn', 5, '括號'], ['wait_all(1)', 5, '太多']]) { const w = go(W + s), e = w.r.error || (w.g.ev.end = (p, e) => w.e = e, w.sec(1), w.e); t('crew err ' + s, e && e.line === line && e.title.includes(key) && e.hint, e && [e.line, e.title, e.hint]); if (fix) t('crew fix ' + s, e.fix && applyFix(W + s, e.fix) === W + fix, e.fix); }
+}
 console.log(`通過 ${ok},失敗 ${bad},亂改測試 ${fuzz} 組`); process.exit(bad ? 1 : 0);

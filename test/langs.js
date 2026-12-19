@@ -5,7 +5,7 @@ const L = require('../src/langs.js'), { ALIAS, CODEX } = require('../src/data.js
 let ok = 0, bad = 0; const t = (n, c, x) => { if (c) ok++; else { bad++; console.log('FAIL', n, x === undefined ? '' : String(x).slice(0, 400)); } };
 const IDS = ['c', 'cpp', 'rs', 'js'];
 let seed = 1; const rnd = Math.random; Math.random = () => { seed = (seed * 1103515245 + 12345) % 2147483648; return seed / 2147483648; };
-function world(all = true) { seed = 7; const S = newState(); if (all) { UPS.forEach(u => { if (u.max === 1 && u.id !== 'fest') S.up[u.id] = 1; }); S.up.field = 2; S.up.speed = 4; ITEMS.forEach(i => S.items[i] = 5000); } S.mission = 99; return S; }
+function world(all = true) { seed = 7; const S = newState(); if (all) { UPS.forEach(u => { if (u.max === 1 && u.id !== 'fest') S.up[u.id] = 1; }); S.up.field = 2; S.up.speed = 4; S.up.fleet = 2; ITEMS.forEach(i => S.items[i] = 5000); } S.mission = 99; return S; }
 function run(lang, src, sec = 20, all = true) {
   const S = world(all), logs = [], warns = []; let err = null, done = false;
   const g = new Game(S, { log: (k, m, l, p, h) => k === 'print' ? logs.push(m) : warns.push(m + ' ' + h), end: (p, e, d) => { err = e; done = !!d; } });
@@ -60,6 +60,11 @@ for (const [l, src, line, key, fixable] of E) {
   t('hint ' + J, !!e.hint || !!e.msg); t('ref ' + J, refOk(l, e.ref), e.ref); if (!/Python/.test(e.title + e.msg)) t('python words ' + J, !PYISH.test((e.msg || '') + (e.hint || '')), e.msg + e.hint); if (!fixable) continue;
   t('has fix ' + J, !!e.fix); let s = src, n = 0, x = e; while (x && x.fix && n++ < 8) { s = applyFix(s, x.fix); x = run(l, s, 1).err; } t('fixed ' + J, !x, JSON.stringify(s) + ' → ' + (x && x.line + x.title));
 }
+// ---- 併發 ----
+const crewErr = (l, src, line, key, fix) => { const e = run(l, src, 2).err; t('crew ' + l + src, e && e.line === line && e.title.includes(key) && !/undefined/.test(e.msg + e.hint) && refOk(l, e.ref), e && [e.line, e.title, e.hint].join()); if (fix !== undefined) t('crew fix ' + l + src, e && e.fix && applyFix(src, e.fix) === fix, e && JSON.stringify(e.fix)); };
+for (const l of IDS) { const s = L.emit('def work(n):\n    for i in range(n):\n        move(Up)\n    print(n)\n\nspawn(work, 6)\nspawn(work, 3)\nwait_all()\nprint(9)', l), r = run(l, s, 10); t('crew run ' + l, !r.err && r.logs.join() === '3,6,9' && r.S.stat.moves === 9, s + (r.err ? r.err.title : r.logs)); }
+crewErr('c', 'void work(int n) {\n}\nspawn(work(3));', 3, '不要加括號', 'void work(int n) {\n}\nspawn(work, 3);'); crewErr('c', 'void work(int n) {\n}\nspawn(work);', 3, '少了資料'); crewErr('rs', 'fn main() {\n    spawn(work, 2, 3);\n}\nfn work(n: i32) {\n}', 2, '太多資料'); crewErr('rs', 'fn work(n: i32) {\n}\nspawn(work, 1.5);', 3, ''); crewErr('js', 'spawn(go());\nfunction go() {}', 1, '不要加括號', 'spawn(go);\nfunction go() {}'); crewErr('cpp', 'spawn();', 1, '少了東西'); crewErr('cpp', 'int n = 1;\nspawn(n);', 2, '需要一個函式');
+t('crew closure rs', run('rs', 'spawn(|| { move(Up); move(Up); });\nwait_all();').S.stat.moves === 2); t('crew closure js', run('js', 'spawn(() => { console.log("hi"); });\nconst f = () => move(Up);\nspawn(f);').logs.join() === 'hi'); t('crew main unused', run('c', 'void go() { printf("go\\n"); }\nint main() { spawn(go); return 0; }').logs.join() === 'go');
 // ---- 圖鑑:每條都要能執行;由 Python 翻譯來的,結果要和 Python 版一樣 ----
 const lib = new Game(world()).lib();
 for (const l of IDS) {
