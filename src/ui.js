@@ -384,10 +384,11 @@ const ACT = {
     const busy = g.drones.filter(d => d.run && d.run.pi !== rep.pi && !Advisor.mate(S.progs[d.run.pi])).length >= g.count, x = rep.team || rep.best;
     sheet('顧問的程式', `<p>${Advisor.explain(x.o).map(x => esc(L_(x))).join('')}</p>${codeBox(Langs.advice(x.src, lang()))}${busy ? '<p class="fine">無人機都在忙,執行前要先停止其中一支。</p>' : ''}<div class="acts"><button class="btn hot" data-a="advrun">${rep.team ? `用 ${rep.team.n} 台無人機執行` : '開新分頁並執行'}</button><button class="btn alt" data-a="advopen">只開分頁</button><button class="btn alt" data-a="advback">上一頁</button></div>`);
   },
+  sayit(d) { askRun(d.t, true); }, askopen() { const o = chat && chat.out, k = o ? putTab('照你說的', o.src, o.lang) : -1; if (k < 0) return -1; g.stop(k); S.cur = k; close(); show('farm'); loadProg(); save(); return k; }, askrun() { if (ACT.askopen() >= 0) launch(false); },
   advback() { advSheet(); }, advopen() { const k = advTab('顧問', (rep.team || rep.best).src); if (k < 0) return; S.cur = k; close(); show('farm'); loadProg(); save(); },
   advrun() {
-    const team = rep.team && rep.team.tabs || [], was = rep.pi; S.progs.forEach((p, i) => { if (Advisor.mate(p)) g.stop(i); }); const k = advTab('顧問', (rep.team || rep.best).src); if (k < 0) return; if (k !== was) g.stop(was);
-    team.forEach((s, i) => { const t = advTab('顧問 ' + (i + 2), s); if (t >= 0) g.start(t); }); S.cur = k; close(); show('farm'); loadProg(); launch(false);
+    const was = rep.pi; S.progs.forEach((p, i) => { if (Advisor.mate(p)) g.stop(i); }); const k = advTab('顧問', (rep.team || rep.best).src); if (k < 0) return; if (k !== was) g.stop(was);
+    S.cur = k; close(); show('farm'); loadProg(); launch(false);
   },
   lang() { langSheet(); },
   setlang(d) {
@@ -460,8 +461,8 @@ function watchFarm() {
 }
 function advise(goal) {
   clearTimeout(job); rep = null; const x = watchFarm.k; if (x) told = x; $('#advdot').hidden = true; if (isB()) syncB(); prog().src = ta.value;
-  sheet('農場顧問', '<p>正在把幾種種法放進你的農場試跑,找出最快的一種。</p><div class="load"><i></i></div>');
-  const it = Advisor.plan(g, S.cur, goal), bar = $('#sheet .load i'), pi = S.cur; onClose = () => { clearTimeout(job); job = null; };
+  sheet('農場顧問', askForm() + '<div id="advbody"><p>正在把幾種種法放進你的農場試跑,找出最快的一種。</p><div class="load"><i></i></div></div>');
+  const it = Advisor.plan(g, S.cur, goal), bar = $('#sheet .load i'), pi = S.cur; onClose = () => { clearTimeout(job); job = null; }; bindAsk();
   const go = () => { const t = performance.now(); let r; do r = it.next(); while (!r.done && performance.now() - t < 20); if (!bar.isConnected) return; if (!r.done) { bar.style.width = r.value * 100 + '%'; job = setTimeout(go, 0); return; } onClose = null; rep = r.value; rep.pi = pi; advSheet(); }; job = setTimeout(go, 30);
 }
 const L_ = s => Langs.loc(s, lang()), link = r => refId(r) ? `<button data-a="entry" data-id="${refId(r)}">看圖鑑</button>` : '';
@@ -477,16 +478,47 @@ function advSheet() {
     if (r.cur && r.cur.err) h += `<p><b>你的程式現在不能執行:</b>${esc(r.cur.err.title)}</p>`;
     if (good) h += '<p><b>你的程式已經和顧問差不多快,繼續用它就好。</b></p>';
     if (r.tips.length && !good) h += `<h4>你的程式可以這樣改</h4><ul class="tips">${r.tips.map(x => `<li><b>${esc(x.t)}</b>${esc(L_(x.h))} ${link(x.ref)}</li>`).join('')}</ul>`;
-    if (!good || !r.cur) h += `<h4>顧問的種法</h4>${Advisor.explain((r.team || r.best).o).map(x => `<p>${esc(L_(x))}</p>`).join('')}${r.team ? `<p><b>${r.team.tabs ? `${r.team.n} 台無人機各跑一支程式,分頭巡田。` : `一支程式指揮 ${r.team.n} 台無人機同時工作。`}</b></p>` : ''}`;
+    if (!good || !r.cur) h += `<h4>顧問的種法</h4>${Advisor.explain((r.team || r.best).o).map(x => `<p>${esc(L_(x))}</p>`).join('')}${r.team ? `<p><b>一支程式指揮 ${r.team.n} 台無人機同時工作。</b></p>` : ''}`;
     h += `<div class="acts"><button class="btn ${good ? 'alt' : 'hot'}" data-a="advcode">看顧問的程式</button>${u ? '<button class="btn alt" data-a="advgoal">換一個目標</button>' : ''}</div>`;
   } else if (u) h += `<div class="acts"><button class="btn hot" data-a="goup">去升級</button><button class="btn alt" data-a="advgoal">換一個目標</button></div>`;
-  sheet('農場顧問', h);
+  const b = $('#advbody'); if (b) { b.innerHTML = h; punct(b); } else { sheet('農場顧問', askForm() + `<div id="advbody">${h}</div>`); bindAsk(); }
 }
 // 顧問用自己的分頁。沒被改過的舊建議會直接換掉,才不會越積越多
-function advTab(name, src) {
-  const l = lang(), code = Langs.advice(src, l), i = S.progs.findIndex(p => p.adv && p.adv === p.src && p.name === name); let k = i;
+function advTab(name, src) { const l = lang(); return putTab(name, Langs.advice(src, l), l); }
+function putTab(name, code, l) { // 顧問的程式放在自己的分頁;玩家改過的不會蓋掉
+  const i = S.progs.findIndex(p => p.adv && p.adv === p.src && p.name === name); let k = i;
   if (i >= 0) { g.stop(i); Object.assign(S.progs[i], { src: code, lang: l, adv: code }); } else { if (S.progs.length >= 12) { toast('最多 12 支程式,先刪掉不用的', true); return -1; } S.progs.push({ name, src: code, lang: l, adv: code }); k = S.progs.length - 1; }
   return k;
+}
+/* ---------- 跟顧問說想做什麼 ----------
+   有設定 AI 而且登入了就問 AI;沒有網路、沒登入或 AI 出錯時,用裝置上的 Ask.understand,聽得懂常見的要求 */
+const SAY = ['左邊種稻米,右邊種牧草', '收 100 份稻米就停', '只採收成熟的作物', '數一數有幾株成熟', '番薯等最大再收', '所有無人機一起種茶葉', '種鳳梨拿滿額加成'];
+let chat = null; // { said: [玩家說過的話], msgs: 和 AI 的對話, out: 這次的結果 }
+const canAI = () => !!(CL && CLOUD.ai && CL.me), freeNow = () => g.count - 1 - g.drones.filter(d => d.run && d.run.pi !== S.cur).length;
+const askForm = more => `<form id="askf"><label>${more ? '想再改什麼?' : '想讓無人機做什麼?直接跟我說'}<textarea id="askt" rows="2" maxlength="300" placeholder="${zh(more ? '例如:也要澆水' : '例如:左邊種稻米,右邊種牧草')}"></textarea></label><button class="btn hot" type="submit">${more ? '重新寫' : '幫我寫程式'}</button></form>${more ? '' : `<div class="says">${SAY.filter(x => (Ask.understand(x, S) || {}).src && (!/所有/.test(x) || S.up.fleet)).slice(0, 4).map(x => `<button data-a="sayit" data-t="${esc(x)}">${esc(x)}</button>`).join('')}</div>`}`;
+function bindAsk() { const f = $('#askf'); if (!f) return; const go = () => { const v = $('#askt').value.trim(); if (v) askRun(v); else toast('先說說你想做什麼', true); }; f.addEventListener('submit', e => { e.preventDefault(); go(); }); $('#askt').addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && MOUSE.matches) { e.preventDefault(); go(); } }); }
+async function askRun(text, fresh) {
+  clearTimeout(job); job = null; if (isB()) syncB(); prog().src = ta.value; if (fresh || !$('#askt') || !$('#askf').dataset.more) chat = { said: [], msgs: [] }; const me = chat, l = lang(), free = freeNow(); me.said.push(text); let out = null, sorry = ''; onClose = () => { if (chat === me) chat = null; };
+  if (canAI()) {
+    const keepClose = onClose; sheet('農場顧問', `<p class="you">${esc(text)}</p><p id="askn">AI 正在寫程式。</p><div class="load"><i class="wait"></i></div>`); onClose = keepClose;
+    try { out = await Ask.talk(text, me.msgs, S, l, free, (m, f) => CL.ai(m, f), i => { const n = $('#askn'); if (n && i) n.textContent = zh(i === 1 ? '試跑時發現錯誤,正在請 AI 修改。' : '還有錯誤,再改一次。'); }); out.ai = true; me.msgs.push({ role: 'user', content: text }, { role: 'assistant', content: out.raw.slice(0, 4000) }); me.msgs = me.msgs.slice(-6); }
+    catch (e) { if (!e.code) console.error(e); sorry = (e.code ? e.message : 'AI 沒有回應') + '。改用裝置上的顧問。'; }
+    if (chat !== me) return; // 等的時候關掉了
+  }
+  if (!out) {
+    const u = Ask.understand(me.said.join(' '), S, free) || (me.said.length > 1 ? Ask.understand(text, S, free) : null); if (u && 'goal' in u) { chat = null; onClose = null; toast(u.say.join('')); return advise(u.goal || undefined); }
+    if (!u) out = { none: true }; else if (!u.src) out = { say: u.say.join('\n'), need: u.need }; else { const c = Ask.convert(u.src, l), as = c.src ? l : 'py'; out = { say: u.say.map(L_).join('\n'), src: c.src || u.src, lang: as, trial: Ask.trial(S, c.src || u.src, as) }; }
+  }
+  out.sorry = sorry; me.out = out; askSheet2(text, out);
+}
+function askSheet2(text, o) {
+  const keepClose = onClose, t = o.trial, gain = t ? ITEMS.filter(k => t.gain[k]).map(k => `<span><img src="${icons[k]}" alt="${CROPS[k].zh}">${t.gain[k] > 0 ? '+' : '-'}${fmt(Math.abs(t.gain[k]))}</span>`).join('') : '';
+  let h = `<p class="you">${esc(text)}</p>${o.sorry ? `<p class="fine">${esc(o.sorry)}</p>` : ''}`;
+  if (o.none) h += `<p><b>這句話我聽不懂。</b></p><p>可以說要種什麼、種在哪裡、收多少就停,或要不要一起做。</p>${CL && CLOUD.ai && !CL.me ? '<p>登入帳號之後可以問 AI,它聽得懂更多說法。</p><div class="acts"><button class="btn alt" data-a="account">登入</button></div>' : ''}`;
+  else { h += o.say.replace(/\*\*/g, '').split(/\n+/).filter(Boolean).map(x => `<p>${md(x)}</p>`).join(''); if (o.need) h += '<div class="acts"><button class="btn hot" data-a="goup">去升級</button></div>'; }
+  if (o.src) h += `${o.note ? `<p class="fine">${esc(o.note)}</p>` : ''}${o.bad ? `<p><b style="color:var(--red)">這支程式試跑時還有錯:第 ${o.bad.line} 行,${esc(o.bad.title)}。</b>可以打開來自己改,或換個說法再試一次。</p>` : `<h4>先在農場的複本裡試跑了 5 分鐘</h4>${gain ? `<p class="gain">${gain}</p>` : '<p>庫存沒有變化。</p>'}${t.ended !== null ? `<p>這支程式大約 ${mins(t.ended)}就會做完。</p>` : ''}`}<h4>程式</h4>${codeBox(o.src, o.lang)}<div class="acts">${o.bad ? '' : '<button class="btn hot" data-a="askrun">執行</button>'}<button class="btn alt" data-a="askopen">只開分頁</button></div>`;
+  h += askForm(!!o.src) + (o.ai ? `<p class="fine">這是 AI 寫的,可能會有錯。你說的話和農場狀況會送到雲端的 AI,請不要輸入個人資料。${CL.left >= 0 ? `今天還能問 ${CL.left} 次。` : ''}</p>` : '');
+  sheet('農場顧問', h); onClose = keepClose; if (o.src) $('#askf').dataset.more = 1; bindAsk();
 }
 function langSheet(hello) {
   sheet(hello ? '你想怎麼寫程式?' : '程式語言', `<p>${hello ? '之後隨時可以換。第一次玩的話,推薦用積木。' : '積木和 Python 寫的程式,會試著翻成新選的語言,放在新分頁。原本的程式不會消失。'}</p><div class="langs">${LANGS.map(l => `<button data-a="setlang" data-l="${l.id}" class="${!hello && l.id === lang() ? 'on' : ''}"><span><b>${l.name}</b><small>${l.desc}</small></span>${codeBox(l.sample, l.id)}</button>`).join('')}</div>`);
@@ -552,7 +584,7 @@ window.onBack = () => { if (!$('#sheet').hidden) { close(); return true; } if (v
    hold:還在等雲端的回答,農場先停著。換成別台的進度時整頁重新載入,和還原備份一樣 */
 const OLD = 'drone-farm-old', DEVICE = PC ? '電腦' : window.Updater ? '手機' : /Mobi|Android/i.test(navigator.userAgent) ? '手機瀏覽器' : '電腦瀏覽器';
 const CL = CLOUD && new CloudLib.Cloud(CLOUD, { get() { try { return JSON.parse(localStorage.getItem('drone-farm-cloud')); } catch (e) { return null; } }, set(o) { try { o ? localStorage.setItem('drone-farm-cloud', JSON.stringify(o)) : localStorage.removeItem('drone-farm-cloud'); } catch (e) { /* 這個瀏覽器不能存 */ } } },
-  (u, o) => { const c = new AbortController(), k = setTimeout(() => c.abort(), 12e3); return fetch(u, Object.assign({ signal: c.signal }, o)).finally(() => clearTimeout(k)); });
+  (u, o) => { const c = new AbortController(), k = setTimeout(() => c.abort(), o.wait || 12e3); return fetch(u, Object.assign({ signal: c.signal }, o)).finally(() => clearTimeout(k)); });
 let hold = !!(CL && CL.me), syncing = null, syncMsg = '', ask = null, away = 0;
 const ago = t => { const m = Math.max(0, Date.now() - t) / 60e3; return m < 1.5 ? '剛剛' : m < 90 ? Math.round(m) + ' 分鐘前' : m < 2160 ? Math.round(m / 60) + ' 小時前' : Math.round(m / 1440) + ' 天前'; };
 function sync(byHand) {

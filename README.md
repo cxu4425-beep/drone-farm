@@ -5,6 +5,7 @@
 - 可以用 Python、JavaScript、C、C++、Rust 的寫法,也可以用積木拼程式
 - 圖鑑說明每個指令怎麼用,寫錯時會告訴你哪裡錯、怎麼修
 - 一支程式可以用 `spawn` 派出好幾台無人機同時工作
+- 用說的就能寫程式:告訴顧問想做什麼,它會給你試跑過的程式
 - 農場顧問會試跑幾種種法,告訴你怎麼種最快
 - 離開遊戲後,無人機會繼續工作
 - 可以登入帳號,讓手機和電腦的進度自動同步(不登入也能玩)
@@ -28,7 +29,7 @@ Windows 版沒有付費的數位簽章,第一次打開時 Windows 可能會擋�
 
 ```
 node build.js                # 產生 dist/無人機農場.html
-node test/run.js             # 測試(還有 langs.js、blocks.js)
+node test/run.js             # 測試(還有 langs.js、blocks.js、cloud.js、ask.js)
 node android/build-apk.js    # 產生 APK
 node windows/build-exe.js    # 產生 Windows 版
 node windows/test.js         # 實際打開 Windows 版測試
@@ -44,6 +45,10 @@ node release.js              # 測試、打包並發布新版
 帳號用 Firebase Authentication,進度存在 Cloud Firestore。根目錄的 `cloud.json` 寫著 `{ "key": "…", "project": "…" }`,沒有這個檔案時,遊戲就沒有帳號功能。它不會上傳到這裡,要自己留著。這兩個值是公開的識別資料,不是密碼,權限由 [firebase/firestore.rules](firebase/firestore.rules) 控管:每個人只能讀寫自己的存檔。
 
 `node test/cloud.js` 用假的 Firebase 測試同步。
+
+## AI 顧問
+
+常見的要求由 `src/ask.js` 在裝置上聽懂,不用網路。更自由的說法可以交給雲端的 AI:[cloudflare/worker.js](cloudflare/worker.js) 是放在 Cloudflare Workers 的轉接站,只服務有登入的玩家,每人每天有次數限制。它需要三個設定:`AI`(Workers AI)、`LIMIT`(KV 命名空間)、`PROJECT`(Firebase 的 projectId)。把網址寫進 `cloud.json` 的 `ai` 就會啟用,沒有設定時只用裝置上的版本。
 
 ## 使用的軟體
 

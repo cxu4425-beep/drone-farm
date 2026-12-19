@@ -16,7 +16,7 @@ const url = (at, f) => `https://github.com/${REPO}/releases/${at}/${f}`, info = 
     const tags = JSON.parse(out('gh', 'release', 'list', '--repo', REPO, '--limit', '1000', '--json', 'tagName')).map(t => t.tagName); if (tags.includes(tag)) throw new Error(tag + ' 已經發布過了,先在 changelog.json 加上新版本');
   }
   execFileSync(process.execPath, [at('build.js')], { stdio: 'inherit' });
-  await Promise.all(['test/run.js', 'test/langs.js', 'test/blocks.js', 'test/cloud.js', 'android/build-apk.js', 'windows/build-exe.js'].map(step)); // 互不影響,一起跑
+  await Promise.all(['test/run.js', 'test/langs.js', 'test/blocks.js', 'test/cloud.js', 'test/ask.js', 'android/build-apk.js', 'windows/build-exe.js'].map(step)); // 互不影響,一起跑
   await step('windows/test.js'); // 會在桌面上短暫開啟遊戲視窗
   const dir = at('dist', 'release'); fs.rmSync(dir, { recursive: true, force: true }); fs.mkdirSync(dir);
   const sum = b => crypto.createHash('sha256').update(b).digest('hex'), apk = fs.readFileSync(at('dist', '無人機農場.apk')), exe = fs.readFileSync(at('dist', '無人機農場.exe')), sha256 = sum(apk);

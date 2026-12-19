@@ -40,9 +40,9 @@ public class MainActivity extends Activity {
         s.setTextZoom(100);
         web.setWebViewClient(new WebViewClient() {
             @Override
-            public WebResourceResponse shouldInterceptRequest(WebView v, WebResourceRequest r) { // 其他網址一律擋下
+            public WebResourceResponse shouldInterceptRequest(WebView v, WebResourceRequest r) { // 其他網址一律擋下。workers.dev 是 AI 顧問的轉接站,確切網址由頁面的 CSP 限制
                 Uri u = r.getUrl();
-                boolean ok = u.toString().startsWith(PAGE) || "https".equals(u.getScheme()) && CLOUD.contains(u.getHost()) || "data".equals(u.getScheme()) || "blob".equals(u.getScheme());
+                boolean ok = u.toString().startsWith(PAGE) || "https".equals(u.getScheme()) && u.getHost() != null && (CLOUD.contains(u.getHost()) || u.getHost().endsWith(".workers.dev")) || "data".equals(u.getScheme()) || "blob".equals(u.getScheme());
                 return ok ? null : new WebResourceResponse("text/plain", "utf-8", 403, "Blocked", null, new ByteArrayInputStream(new byte[0]));
             }
 

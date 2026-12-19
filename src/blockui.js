@@ -5,8 +5,8 @@
 const K = root.Blocks, { B, CROP, fits, isStmt, hole, num } = K;
 const $ = s => document.querySelector(s), esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const copy = o => JSON.parse(JSON.stringify(o)), E = (t, a, o) => Object.assign({ t }, a && { a }, o), crop = v => ({ t: 'crop', v }), dir = v => ({ t: 'dir', v }), v_ = v => ({ t: 'var', v });
-const CATS = [['act', '動作'], ['loop', '重複'], ['cond', '如果'], ['num', '數值'], ['var', '變數']];
-const REF = { forever: 'while', repeat: 'for', while: 'until', ifelse: 'if', iscrop: 'get_crop', and: 'logic', or: 'logic', not: 'logic', cmp: 'if', arith: 'math', randint: 'math', set: 'variable', change: 'variable', var: 'variable', call: 'def', print2: 'print', continue: 'break', get_y: 'get_x', get_time: 'get_x', wait_all: 'spawn' };
+const CATS = [['act', '動作'], ['loop', '重複'], ['cond', '如果'], ['num', '數值'], ['var', '變數'], ['list', '清單'], ['def', '指令']];
+const REF = { forever: 'while', repeat: 'for', while: 'until', ifelse: 'if', iscrop: 'get_crop', and: 'logic', or: 'logic', not: 'logic', cmp: 'if', arith: 'math', randint: 'math', set: 'variable', change: 'variable', var: 'variable', call: 'def', print2: 'print', continue: 'break', get_y: 'get_x', get_time: 'get_x', wait_all: 'spawn', spawnor: 'spawn', count: 'for', waitfor: 'until', gox: 'goto', goy: 'goto', return: 'def', newlist: 'list', append: 'list', setitem: 'list', remove: 'list', sort: 'list', foreach: 'list', len: 'list', item: 'list', has: 'list', max: 'math', min: 'math', abs: 'math' };
 
 class BlockUI {
   constructor(h) {
@@ -50,19 +50,23 @@ class BlockUI {
   go(line, pick) { const n = K.atLine(this.tree, line); if (!n) return; if (pick) this.select(n); this.reveal(this.el.get(n)); }
 
   /* ---------- 工具箱 ---------- */
-  open(n) { const L = this.h.lib(), bad = x => x.t === 'crop' ? (L.consts[x.v] || {}).locked : B[x.t] && (L.funcs[x.t] || {}).locked; return !bad(n) && (n.a || []).every(x => this.open(x)); }
+  open(n) { const L = this.h.lib(), bad = x => x.t === 'crop' ? (L.consts[x.v] || {}).locked : B[x.t] && (L.funcs[{ spawnor: 'spawn' }[x.t] || x.t] || {}).locked; return !bad(n) && (n.a || []).every(x => this.open(x)); }
   crops() { return Object.keys(CROP).filter(v => this.open(crop(v))); }
   items() {
-    const c = this.crops(), last = crop(c[c.length - 1]), vs = K.vars(this.tree), v0 = vs[0] || 'n', H = hole, has = c.length > 1;
+    const c = this.crops(), last = crop(c[c.length - 1]), ls = K.lists(this.tree), l0 = ls[0] || '清單', defs = this.tree.filter(n => n.t === 'def'), vs = K.vars(this.tree), v0 = vs[0] || 'n', H = hole, has = c.length > 1;
     const r = {
-      act: [E('harvest'), ...['Up', 'Right', 'Down', 'Left'].slice(0, 2).map(d => E('move', [dir(d)])), E('till'), E('plant', [last]), E('water'), E('wait', [num(1)]), E('print', [{ t: 'text', v: '你好' }]), E('print2', [{ t: 'text', v: '牧草' }, E('get_item', [crop('Grass')])])],
-      loop: [E('forever', null, { b: [] }), E('repeat', [E('get_size')], { b: [] }), E('repeat', [num(3)], { b: [] }), E('while', [H()], { b: [] }), E('break')],
+      act: [E('harvest'), ...['Up', 'Right', 'Down', 'Left'].slice(0, 2).map(d => E('move', [dir(d)])), E('till'), E('plant', [last]), E('water'), E('gox', [num(0)]), E('goy', [num(0)]), E('wait', [num(1)]), E('waitfor', [E('can_harvest')]), E('print', [{ t: 'text', v: '你好' }]), E('print2', [{ t: 'text', v: '牧草' }, E('get_item', [crop('Grass')])])],
+      loop: [E('forever', null, { b: [] }), E('repeat', [E('get_size')], { b: [] }), E('repeat', [num(3)], { b: [] }), E('while', [H()], { b: [] }), E('until', [H()], { b: [] }), E('count', [num(1), num(5)], { v: this.fresh('k', vs.concat(ls)), b: [] }), E('break'), E('continue')],
       cond: [E('if', [H()], { b: [] }), E('ifelse', [H()], { b: [], c: [] }), E('can_harvest'), ...(has ? [E('iscrop', [last], { o: '==' }), E('iscrop', [{ t: 'none' }], { o: '==' }), E('is_tilled')] : []), E('cmp', [E('get_item', [crop('Grass')]), num(50)], { o: '<' }), E('cmp', [H(), num(0)], { o: '==' }), E('and', [H(), H()]), E('or', [H(), H()]), E('not', [H()])],
-      num: [E('get_item', [last]), E('get_size'), E('get_x'), E('get_y'), E('get_water'), ...(has ? [E('measure')] : []), E('arith', [H(), num(1)], { o: '+' }), E('randint', [num(1), num(6)]), E('get_time'), E('get_idle')],
-      var: [E('set', [num(0)], { v: v0 }), E('change', [num(1)], { v: v0, o: '+' }), ...vs.map(v_), E('def', null, { v: this.fresh('我的指令', K.defNames(this.tree)), b: [] }), ...K.defNames(this.tree).flatMap(v => [E('call', null, { v }), E('spawn', null, { v })]), E('wait_all')]
+      num: [E('get_item', [last]), E('get_size'), E('get_x'), E('get_y'), E('get_water'), ...(has ? [E('measure')] : []), E('arith', [H(), num(1)], { o: '+' }), E('randint', [num(1), num(6)]), E('max', [H(), H()]), E('min', [H(), H()]), E('abs', [H()]), E('get_time'), E('get_idle')],
+      var: [E('set', [num(0)], { v: v0 }), E('change', [num(1)], { v: v0, o: '+' }), ...vs.map(v_)],
+      list: [E('newlist', null, { l: l0 }), E('append', [E('measure')], { l: l0 }), E('foreach', null, { l: l0, v: this.fresh('x', vs.concat(ls)), b: [] }), E('len', null, { l: l0 }), E('item', [num(1)], { l: l0 }), E('has', [H()], { l: l0 }), E('setitem', [num(1), H()], { l: l0 }), E('remove', [num(1)], { l: l0 }), E('sort', null, { l: l0, o: 'desc' })].map(n => n.t === 'append' && !this.open(n) ? E('append', [H()], { l: l0 }) : n),
+      def: [E('def', null, { v: this.fresh('我的指令', K.defNames(this.tree)), b: [] }), ...defs.flatMap(d => ['call', 'spawn', 'spawnor'].map(t => this.use(t, d))), E('wait_all'), E('return')]
     }[this.cat];
     return r.filter(n => this.open(n));
   }
+  use(t, d) { const k = (d.ps || []).length; return k ? E(t, Array.from({ length: k }, hole), { v: d.v }) : E(t, null, { v: d.v }); } // 使用某個新指令的積木
+  users(v, f) { K.walk(this.tree, n => { if (['call', 'spawn', 'spawnor'].includes(n.t) && n.v === v) f(n); }); }
   fresh(base, used) { for (let i = 1; ; i++) { const n = base + (i > 1 ? i : ''); if (!used.includes(n)) return n; } }
   palette(reset) {
     const { cats, tray } = this.h; this.pal = this.items();
@@ -111,38 +115,48 @@ class BlockUI {
 
   /* ---------- 點空格:選要放什麼 ---------- */
   slot(node, p) {
-    if (!this.free()) return; const now = typeof p.at === 'number' ? node.a[p.at] : node[p.at], kind = p.kind, set = x => { if (typeof p.at === 'number') node.a[p.at] = x; else node[p.at] = x; this.commit(); };
-    if (kind === 'isn') return set(now === '==' ? '!=' : '=='); if (kind === 'pm') return set(now === '+' ? '-' : '+');
+    if (!this.free()) return; const now = typeof p.at === 'number' ? node.a[p.at] : K.val(node, p), kind = p.kind === 'arg' ? 'any' : p.kind, set = x => {
+      if (p.kind === 'param') this.rename(node, node.ps[p.i], x, p.i); else if (p.kind === 'call') { const d = this.tree.find(n => n.t === 'def' && n.v === x), u = this.use(node.t, d || { v: x }); node.v = x; if (u.a) node.a = u.a.map((h, i) => (node.a || [])[i] || h); else delete node.a; } else if (typeof p.at === 'number') node.a[p.at] = x; else node[p.at] = x; this.commit();
+    };
+    if (kind === 'isn') return set(now === '==' ? '!=' : '=='); if (kind === 'pm') return set(now === '+' ? '-' : '+'); if (kind === 'ord') return set(now === 'asc' ? 'desc' : 'asc');
     const O = this.opts = []; this.set = set; this.kind = kind; const opt = x => { O.push(x); return O.length - 1; }, vs = K.vars(this.tree).filter(v => v !== now);
     const chips = l => `<div class="chips">${l.filter(n => this.open(n)).map(n => `<button data-p="${opt(n)}">${K.chip(n)}</button>`).join('')}</div>`, keep = now && now.t && now.t !== 'hole' && fits(kind === 'any' ? 'num' : kind, now.t) ? copy(now) : null;
     const plain = (l, cls = '') => `<div class="plain ${cls}">${l.map(([x, t, on]) => `<button data-p="${opt(x)}" class="${on ? 'on' : ''}">${t}</button>`).join('')}</div>`;
     const crops = none => plain([...this.crops().map(v => [crop(v), `<img src="${this.h.icons[{ Grass: 'grass', Rice: 'rice', SweetPotato: 'sweet', Pineapple: 'pine', Tea: 'tea' }[v]]}" alt="">${CROP[v]}`, now && now.v === v]), ...(none ? [[{ t: 'none' }, '空地', now && now.t === 'none']] : [])], 'pics');
     const field = (type, val, label) => `<form class="fld" data-f="${type}"><input id="bin" aria-label="${label}" ${type === 'num' ? 'type="text" inputmode="decimal"' : 'type="text" maxlength="24"'} value="${esc(val)}"><button class="btn" type="submit">${label}</button></form>`;
-    const nums = () => { const c = this.crops(); return [E('get_size'), ...c.map(v => E('get_item', [crop(v)])), ...(c.length > 1 ? [E('measure')] : []), E('get_water'), E('get_x'), E('get_y'), E('get_time'), E('get_idle'), ...K.vars(this.tree).map(v_)]; };
-    const bools = () => { const c = this.crops(), m = c.length > 1; return [E('can_harvest'), ...(m ? [E('iscrop', [{ t: 'none' }], { o: '==' }), E('iscrop', [crop(c[c.length - 1])], { o: '==' }), E('is_tilled')] : []), E('cmp', [E('get_item', [crop('Grass')]), num(50)], { o: '<' }), ...(m ? [E('cmp', [E('measure'), num(5)], { o: '==' })] : []), E('cmp', [E('get_water'), num(.5)], { o: '<' }), E('cmp', [hole(), num(0)], { o: '==' })]; };
+    const nums = () => { const c = this.crops(); return [E('get_size'), ...c.map(v => E('get_item', [crop(v)])), ...(c.length > 1 ? [E('measure')] : []), E('get_water'), E('get_x'), E('get_y'), E('get_time'), E('get_idle'), ...K.vars(this.tree).map(v_), ...K.lists(this.tree).flatMap(l => [E('item', [num(1)], { l }), E('len', null, { l })])]; };
+    const bools = () => { const c = this.crops(), m = c.length > 1; return [E('can_harvest'), ...(m ? [E('iscrop', [{ t: 'none' }], { o: '==' }), E('iscrop', [crop(c[c.length - 1])], { o: '==' }), E('is_tilled')] : []), E('cmp', [E('get_item', [crop('Grass')]), num(50)], { o: '<' }), ...(m ? [E('cmp', [E('measure'), num(5)], { o: '==' })] : []), E('cmp', [E('get_water'), num(.5)], { o: '<' }), E('cmp', [hole(), num(0)], { o: '==' }), ...K.lists(this.tree).map(l => E('has', [hole()], { l }))]; };
     let title = '選一個', html = '';
     if (kind === 'dir') { title = '往哪個方向?'; html = plain(Object.keys(K.DIR).map(d => [dir(d), K.arrow(d) + K.DIR[d], now.v === d]), 'dirs'); }
-    else if (kind === 'crop' || kind === 'what') { title = kind === 'crop' ? '哪一種作物?' : '腳下是什麼?'; html = crops(kind === 'what') + (K.vars(this.tree).length ? '<h4>用變數</h4>' + chips(K.vars(this.tree).map(v_)) : ''); }
-    else if (kind === 'num') { title = '放進數值'; html = field('num', now.t === 'num' ? now.v : '', '使用這個數字') + '<h4>或放進會變動的數值</h4>' + chips(nums()) + '<h4>計算</h4>' + chips([E('arith', [keep || hole(), num(1)], { o: '+' }), E('arith', [keep || hole(), num(1)], { o: '-' }), E('arith', [keep || hole(), num(2)], { o: '//' }), E('randint', [num(1), num(6)])]); }
+    if (kind === 'dir' && K.vars(this.tree).length) html += '<h4>用變數</h4>' + chips(K.vars(this.tree).map(v_)); else if (kind === 'crop' || kind === 'what') { title = kind === 'crop' ? '哪一種作物?' : '腳下是什麼?'; html = crops(kind === 'what') + (K.vars(this.tree).length ? '<h4>用變數</h4>' + chips(K.vars(this.tree).map(v_)) : ''); }
+    else if (kind === 'num') { title = '放進數值'; html = field('num', now.t === 'num' ? now.v : '', '使用這個數字') + '<h4>或放進會變動的數值</h4>' + chips(nums()) + '<h4>計算</h4>' + chips([E('arith', [keep || hole(), num(1)], { o: '+' }), E('arith', [keep || hole(), num(1)], { o: '-' }), E('arith', [keep || hole(), num(2)], { o: '//' }), E('randint', [num(1), num(6)]), E('max', [keep || hole(), hole()]), E('min', [keep || hole(), hole()]), E('abs', [keep || hole()])]); }
     else if (kind === 'bool') { title = '什麼條件?'; html = chips(bools()) + `<h4>${keep ? '和現在的條件組合' : '組合'}</h4>` + chips([E('and', [keep || hole(), hole()]), E('or', [keep || hole(), hole()]), E('not', [keep || hole()])]); }
     else if (kind === 'any') { title = '放進什麼?'; html = field('any', now.t === 'num' || now.t === 'text' ? now.v : '', '使用') + '<p class="fine">輸入數字就是數值,輸入其他內容就是文字。</p>' + chips(nums().concat(E('get_crop'), E('arith', [keep || hole(), num(1)], { o: '+' }), E('arith', [keep || hole(), num(2)], { o: '%' }))) + '<h4>作物</h4>' + crops(); }
     else if (kind === 'op' || kind === 'cop') { title = kind === 'op' ? '怎麼算?' : '怎麼比?'; const m = kind === 'op' ? K.ARITH : K.CMP; html = plain(Object.keys(m).map(o => [o, m[o], o === now])); }
     else if (kind === 'name') { title = '哪個變數?'; html = (vs.length ? plain(vs.map(v => [v, esc(v)])) : '') + '<h4>取一個新名字</h4>' + field('name', '', '使用這個名字'); }
-    else if (kind === 'def') { title = '新指令的名字'; html = field('def', now, '改名'); this.node = node; }
+    else if (kind === 'list') { title = '哪個清單?'; const ls = K.lists(this.tree); html = (ls.length ? plain(ls.map(v => [v, esc(v), v === now])) : '') + '<h4>取一個新名字</h4>' + field('list', '', '使用這個名字'); }
+    else if (kind === 'param') { title = '這個資料的名字'; html = field('name', now, '改名') + `<div class="acts"><button class="btn alt" data-p="${opt(() => this.param(node, p.i))}">拿掉這個資料</button></div>`; }
+    else if (kind === 'def') { title = '新指令的名字'; html = field('def', now, '改名') + '<h4>需要的資料</h4><p class="fine">例如要做幾次、要去哪一排。使用這個新指令的積木會多出空格讓你填。</p>' + `<div class="acts">${(node.ps || []).length < 3 ? `<button class="btn alt" data-p="${opt(() => this.param(node, -1))}">加一個資料</button>` : ''}</div>`; this.node = node; }
     else if (kind === 'call') { title = node.t === 'spawn' ? '派另一台做哪個新指令?' : '做哪個新指令?'; html = plain(K.defNames(this.tree).map(v => [v, esc(v), v === now])); }
     if (now && now.t && now.t !== 'hole' && !['dir', 'crop', 'what'].includes(kind)) html += `<div class="acts"><button class="btn alt" data-p="${opt(hole())}">清空這一格</button></div>`;
     this.h.sheet(title, html);
-    const f = $('#sheet form'); if (f) { f.addEventListener('submit', e => { e.preventDefault(); this.typed(f.dataset.f, $('#bin').value.trim()); }); if (kind === 'name' || kind === 'def') $('#bin').select(); }
+    const f = $('#sheet form'); if (f) { f.addEventListener('submit', e => { e.preventDefault(); this.typed(f.dataset.f, $('#bin').value.trim()); }); if (['name', 'def', 'list', 'param'].includes(kind)) $('#bin').select(); }
   }
-  pick(i) { const x = this.opts[i], set = this.set; this.opts = null; this.h.close(); set(typeof x === 'object' ? copy(x) : x); }
+  // 加上(i = -1)或拿掉新指令需要的資料,使用它的積木跟著變
+  param(d, i) {
+    if (i < 0) { (d.ps = d.ps || []).push(this.fresh('資料', K.vars(this.tree).concat(K.lists(this.tree), K.defNames(this.tree)))); this.users(d.v, n => (n.a = n.a || []).push(hole())); }
+    else { d.ps.splice(i, 1); if (!d.ps.length) delete d.ps; this.users(d.v, n => { if (n.a) { n.a.splice(i, 1); if (!n.a.length) delete n.a; } }); } this.commit();
+  }
+  rename(d, from, to, i) { if (d.ps.some((x, k) => k !== i && x === to)) return this.h.toast(`「${to}」已經用過了`, true); d.ps[i] = to; K.walk(d.b, n => { if (n.v === from && ['set', 'change'].includes(n.t)) n.v = to; if (n.l === from) n.l = to; K.exprs(n, e => { if (e.t === 'var' && e.v === from) e.v = to; if (e.l === from) e.l = to; }); }); }
+  pick(i) { const x = this.opts[i], set = this.set; this.opts = null; this.h.close(); if (typeof x === 'function') return x(); set(typeof x === 'object' ? copy(x) : x); }
   typed(f, v) {
     const ok = x => { const set = this.set; this.opts = null; this.h.close(); set(x); }, n = v.replace(/[\uff10-\uff19\uff0e\uff0d]/g, c => String.fromCharCode(c.charCodeAt(0) - 0xFEE0)), isN = /^-?\d+(\.\d+)?$/.test(n) && Math.abs(+n) < 1e15;
     if (f === 'num') return isN ? ok(num(+n)) : this.h.toast('這裡要放數字,例如 3 或 0.5', true);
     if (f === 'any') return isN ? ok(num(+n)) : v ? ok({ t: 'text', v }) : this.h.toast('先輸入數字或文字', true);
     const old = f === 'def' ? this.node.v : null; if (v === old) return this.h.close();
     const L = this.h.lib(); if (!/^[\p{L}_][\p{L}\p{N}_]*$/u.test(v) || v === K.HOLE) return this.h.toast('名字只能用文字、數字和底線,而且不能用數字開頭', true);
-    if (Lang.KEYWORDS.has(v) || Lang.PYNAMES.includes(v) || L.funcs[v] || L.consts[v] || (f === 'def' ? K.vars(this.tree).concat(K.defNames(this.tree)) : K.defNames(this.tree)).includes(v)) return this.h.toast(`「${v}」已經有別的用途,換一個名字`, true);
-    if (old) K.walk(this.tree, n => { if ((n.t === 'call' || n.t === 'spawn') && n.v === old) n.v = v; }); ok(v);
+    if (Lang.KEYWORDS.has(v) || Lang.PYNAMES.includes(v) || L.funcs[v] || L.consts[v] || (f === 'def' ? K.vars(this.tree).concat(K.defNames(this.tree), K.lists(this.tree)) : f === 'list' ? K.defNames(this.tree).concat(K.vars(this.tree)) : K.defNames(this.tree).concat(K.lists(this.tree))).includes(v)) return this.h.toast(`「${v}」已經有別的用途,換一個名字`, true);
+    if (old) K.walk(this.tree, n => { if (['call', 'spawn', 'spawnor'].includes(n.t) && n.v === old) n.v = v; }); ok(v);
   }
 
   /* ---------- 拖曳 ----------

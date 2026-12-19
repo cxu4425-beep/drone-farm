@@ -185,7 +185,7 @@ class Farm : Form {
 #if TEST
         if (u.Scheme == "http" && u.Host == "127.0.0.1") return true;
 #endif
-        return u.Scheme == "https" && Array.IndexOf(Cloud, u.Host) >= 0;
+        return u.Scheme == "https" && (Array.IndexOf(Cloud, u.Host) >= 0 || u.Host.EndsWith(".workers.dev")); // workers.dev:AI 顧問的轉接站,確切網址由頁面的 CSP 限制
     }
 
     async void Message(object sender, CoreWebView2WebMessageReceivedEventArgs e) {

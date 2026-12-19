@@ -6,7 +6,8 @@ const HOSTS = { auth: 'https://identitytoolkit.googleapis.com', token: 'https://
 const MSG = { __proto__: null,
   EMAIL_EXISTS: '這個 email 已經註冊過了,請直接登入', INVALID_LOGIN_CREDENTIALS: 'email 或密碼不對', INVALID_PASSWORD: 'email 或密碼不對', EMAIL_NOT_FOUND: 'email 或密碼不對',
   INVALID_EMAIL: '這個 email 的格式不對', MISSING_EMAIL: '請輸入 email', MISSING_PASSWORD: '請輸入密碼', WEAK_PASSWORD: '密碼至少要 6 個字', PASSWORD_DOES_NOT_MEET_REQUIREMENTS: '密碼太簡單,換一個長一點的',
-  TOO_MANY_ATTEMPTS_TRY_LATER: '試太多次了,等幾分鐘再試', USER_DISABLED: '這個帳號已經被停用', OPERATION_NOT_ALLOWED: '雲端還沒開放用 email 註冊', CREDENTIAL_TOO_OLD_LOGIN_AGAIN: '為了安全,請先登出再登入一次', RESOURCE_EXHAUSTED: '今天的雲端用量滿了,明天再試', PERMISSION_DENIED: '雲端不允許存取,請回報這個問題' };
+  TOO_MANY_ATTEMPTS_TRY_LATER: '試太多次了,等幾分鐘再試', USER_DISABLED: '這個帳號已經被停用', OPERATION_NOT_ALLOWED: '雲端還沒開放用 email 註冊', CREDENTIAL_TOO_OLD_LOGIN_AGAIN: '為了安全,請先登出再登入一次', RESOURCE_EXHAUSTED: '今天的雲端用量滿了,明天再試', PERMISSION_DENIED: '雲端不允許存取,請回報這個問題',
+  USER_LIMIT: '今天問 AI 的次數用完了,明天再來', DAY_LIMIT: '今天大家的 AI 次數用完了,明天再來', NOT_READY: 'AI 還沒有設定好', BUSY: 'AI 現在很忙,等一下再試', SIGN_IN: '登入過期了,請重新登入', BAD_REQUEST: 'AI 看不懂這個要求' };
 const GONE = ['TOKEN_EXPIRED', 'USER_NOT_FOUND', 'USER_DISABLED', 'INVALID_REFRESH_TOKEN', 'MISSING_REFRESH_TOKEN', 'INVALID_ID_TOKEN', 'UNAUTHENTICATED'];
 class CloudError extends Error {
   constructor(code, status) { super(MSG[code] || (code === 'OFFLINE' ? '現在連不上網路' : code === 'SIGNED_OUT' ? '登入過期了,請重新登入' : `雲端出了問題(${code})`)); this.code = code; this.status = status || 0; }
@@ -30,7 +31,7 @@ class Cloud {
   async req(url, o = {}) {
     let r; try { r = await this.net(url, o); } catch (e) { throw new CloudError('OFFLINE'); }
     let j = null; try { j = await r.json(); } catch (e) { /* 沒有內容 */ }
-    if (r.ok) return j || {}; const e = j && (Array.isArray(j) ? j[0] : j).error || {}; let code = String(e.message || '').split(/[ :]/)[0]; if (!/^[A-Z_]{4,}$/.test(code)) code = e.status || 'HTTP_' + r.status; throw new CloudError(code, r.status);
+    if (r.ok) return j || {}; let e = j && (Array.isArray(j) ? j[0] : j).error || {}; if (typeof e === 'string') e = { message: e }; let code = String(e.message || '').split(/[ :]/)[0]; if (!/^[A-Z_]{4,}$/.test(code)) code = e.status || 'HTTP_' + r.status; throw new CloudError(code, r.status);
   }
   post(path, body) { return this.req(`${this.h.auth}/v1/accounts:${path}?key=${this.cfg.key}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }); }
   async enter(path, email, password) {
@@ -54,6 +55,8 @@ class Cloud {
     const uid = this.me && this.me.uid, t = await this.token();
     return this.req(`${this.h.store}/v1/projects/${this.cfg.project}/databases/(default)/documents/saves/${uid}${query}`, { method, headers: Object.assign({ Authorization: 'Bearer ' + t }, body && { 'Content-Type': 'application/json' }), body: body && JSON.stringify(body), keepalive: !!keepalive });
   }
+  // 請 AI 顧問寫程式。回傳 AI 的文字;left 是今天還能問幾次
+  async ai(messages, facts) { const t = await this.token(), r = await this.req(this.cfg.ai, { method: 'POST', headers: { Authorization: 'Bearer ' + t, 'Content-Type': 'application/json' }, body: JSON.stringify({ messages, facts }), wait: 90e3 }); this.left = r.left; return r.text; }
   // 雲端的存檔。full 才會下載內容,平常只看版本。沒有存檔時回傳 null
   async look(full) {
     const q = full ? '' : '?' + ['at', 'device', 'ver', 'hand'].map(x => 'mask.fieldPaths=' + x).join('&');

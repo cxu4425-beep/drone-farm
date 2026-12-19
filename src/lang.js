@@ -394,7 +394,7 @@ class Parser {
       }
       if (t.v === 'return') {
         this.next();
-        if (!this.fn) throw this.err(t, { title: 'return 只能放在函式裡', msg: 'return 用來把結果交回給呼叫函式的地方。', hint: '想提早結束迴圈請用 break。', ref: 'def' });
+        if (!this.fn && !this.raw) throw this.err(t, { title: 'return 只能放在函式裡', msg: 'return 用來把結果交回給呼叫函式的地方。', hint: '想提早結束迴圈請用 break。', ref: 'def' });
         const v = this.cur.t === 'nl' || this.cur.t === 'eof' ? null : this.exprList();
         return out.push(this.node('Return', t, { v }));
       }
