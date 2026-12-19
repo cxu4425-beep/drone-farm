@@ -401,13 +401,17 @@ const ACT = {
     save(); close(); if (view === 'codex') codex();
   },
   settings() {
-    sheet('設定', `<button class="set" data-a="simple"><span>簡單模式<br><small>不用打字,用積木拼出程式</small></span><span>${isB() ? '開' : '關'}</span></button><button class="set" data-a="sound"><span>音效</span><span>${S.sound ? '開' : '關'}</span></button><button class="set" data-a="lang"><span>程式語言<br><small>每支程式可以用不同的語言</small></span><span>${LG[lang()].name}</span></button>${MOUSE.matches ? '<button class="set" data-a="hotkeys"><span>鍵盤快捷鍵<br><small>不用滑鼠也能執行和除錯</small></span></button>' : ''}<button class="set" data-a="log"><span>執行紀錄<br><small>程式說的話和無人機的提醒</small></span></button><button class="set" data-a="backup"><span>備份與還原<br><small>換裝置時,用文字搬移進度</small></span></button><button class="set" data-a="reset"><span style="color:var(--red)">重新開始</span></button><h4>這一版(${CHANGES[0].name})更新了什麼</h4>${notes(CHANGES[0])}<div class="acts">${window.Updater ? '<button class="btn alt" data-a="checkup">檢查更新</button>' : ''}<button class="btn alt" data-a="oldnotes">之前的更新</button></div>${canSave ? '' : '<p><b style="color:var(--red)">這個瀏覽器不允許存檔,關閉後進度會消失。請先用「備份與還原」保存。</b></p>'}`);
+    sheet('設定', `${CL ? `<button class="set" data-a="account"><span>帳號與同步<br><small>${CL.me ? esc(CL.me.email) : '登入後,手機和電腦的進度會自動同步'}</small></span><span>${CL.me ? syncMsg ? '<b style="color:var(--red)">沒有同步</b>' : '同步中' : '登入'}</span></button>` : ''}<button class="set" data-a="simple"><span>簡單模式<br><small>不用打字,用積木拼出程式</small></span><span>${isB() ? '開' : '關'}</span></button><button class="set" data-a="sound"><span>音效</span><span>${S.sound ? '開' : '關'}</span></button><button class="set" data-a="lang"><span>程式語言<br><small>每支程式可以用不同的語言</small></span><span>${LG[lang()].name}</span></button>${MOUSE.matches ? '<button class="set" data-a="hotkeys"><span>鍵盤快捷鍵<br><small>不用滑鼠也能執行和除錯</small></span></button>' : ''}<button class="set" data-a="log"><span>執行紀錄<br><small>程式說的話和無人機的提醒</small></span></button><button class="set" data-a="backup"><span>備份與還原<br><small>${CL ? '不用帳號,用文字搬移進度' : '換裝置時,用文字搬移進度'}</small></span></button><button class="set" data-a="reset"><span style="color:var(--red)">重新開始</span></button><h4>這一版(${CHANGES[0].name})更新了什麼</h4>${notes(CHANGES[0])}<div class="acts">${window.Updater ? '<button class="btn alt" data-a="checkup">檢查更新</button>' : ''}<button class="btn alt" data-a="oldnotes">之前的更新</button></div>${canSave ? '' : '<p><b style="color:var(--red)">這個瀏覽器不允許存檔,關閉後進度會消失。請先用「備份與還原」保存。</b></p>'}`);
   },
   oldnotes() { sheet('之前的更新', CHANGES.slice(1).map(c => `<h4>${esc(c.name)} 版</h4>${notes(c)}`).join('') + '<div class="acts"><button class="btn alt" data-a="settings">回到設定</button></div>'); },
   checkup() { checkUpdate(true); }, update() { runUpdate(); }, allow() { Updater.allow(); }, reopen() { save(); Updater.restart(); }, webdl() { save(); Updater.browser(updSheet.u.name); },
   simple() { ACT.setlang({ l: isB() ? Langs.valid(S.text) : 'bk' }); show('farm'); },
   undo() { if (B.free()) B.undo(); }, big() { document.body.classList.toggle('big'); scene.resize(); },
   hotkeys() { sheet('鍵盤快捷鍵', `<div class="keysl">${[['Ctrl + Enter', '執行或停止程式'], ['F10', '逐步執行、下一行'], ['Tab', '採用建議;沒有建議時往右縮排'], ['Shift + Tab', '往左退一層'], ['Ctrl + /', '加上或拿掉註解'], ['Ctrl + Z', '復原'], ['Ctrl + Y', '重做'], ['Delete', '刪除選到的積木'], ['Ctrl + D', '複製選到的積木'], ['Alt + 1、2、3', '農田、圖鑑、升級'], ['Esc', '關閉面板、回到農田'], ...(PC ? [['F11', '全螢幕']] : [])].map(([k, t]) => `<span>${k.split(/ \+ |、/).map(x => `<kbd>${x}</kbd>`).join(' ')}</span><span>${t}</span>`).join('')}</div><div class="acts"><button class="btn alt" data-a="settings">回到設定</button></div>`); },
+  account() { acctSheet(); }, syncnow() { sync(true); }, logout() { CL.signOut(); ask = null; syncMsg = ''; toast('已經登出,這台的進度還在'); acctSheet(); }, usecloud() { const c = ask; ask = null; close(); take(c, true).catch(e => toast(e.message, true)); }, uselocal() { const c = ask; ask = null; close(); CL.keep({ rev: c.rev }); CL.touch(); sync(true); },
+  forgot() { const m = $('#amail').value.trim(); if (!m) return toast('先填 email,再按忘記密碼', true); CL.forgot(m).then(() => toast('如果這個 email 有註冊,就會收到重設密碼的信'), e => toast(e.message, true)); },
+  delacct() { sheet('刪除帳號?', '<p>雲端的進度和帳號都會刪除,而且無法復原。這台裝置上的進度會留著。</p><div class="acts"><button class="btn red" data-a="delacctyes">刪除帳號</button><button class="btn alt" data-a="account">保留</button></div>'); }, delacctyes() { CL.remove().then(() => { toast('帳號已經刪除'); acctSheet(); }, e => toast(e.message, true)); },
+  oldsave() { sheet('換回上一份進度?', '<p>這是上次從雲端換進來之前,這台裝置原本的進度。換回去之後,也會同步到雲端。</p><div class="acts"><button class="btn hot" data-a="oldyes">換回去</button><button class="btn alt" data-a="account">取消</button></div>'); }, oldyes() { const o = localStorage.getItem(OLD); if (!o) return; CL.touch(); S = migrate(JSON.parse(o)); localStorage.removeItem(OLD); restart(); },
   sound() { S.sound = !S.sound; ACT.settings(); beep(660); },
   backup() { save(); sheet('備份與還原', '<p>把下面整段文字複製起來保存。在另一台手機或電腦貼上後,按「還原」。</p><textarea id="bk" rows="6" spellcheck="false" aria-label="備份內容"></textarea><div class="acts"><button class="btn" data-a="copybk">複製備份</button><button class="btn alt" data-a="restore">還原</button></div>'); $('#bk').value = JSON.stringify(S); },
   copybk() { const t = $('#bk'); t.select(); let ok = false; try { ok = document.execCommand('copy'); } catch (e) { /* 下面會提示 */ } toast(ok ? '已複製備份' : '請長按文字,選擇複製', !ok); },
@@ -543,6 +547,55 @@ addEventListener('keydown', e => {
 WIDE.addEventListener('change', () => show(view));
 window.onBack = () => { if (!$('#sheet').hidden) { close(); return true; } if (view !== 'farm') { show('farm'); return true; } return false; }; // Android 返回鍵
 
+/* ---------- 帳號與同步 ----------
+   登入後:打開遊戲或回到遊戲時先看雲端有沒有新的進度,再開始跑;離開時存上去,平常每分鐘存一次。
+   hold:還在等雲端的回答,農場先停著。換成別台的進度時整頁重新載入,和還原備份一樣 */
+const OLD = 'drone-farm-old', DEVICE = PC ? '電腦' : window.Updater ? '手機' : /Mobi|Android/i.test(navigator.userAgent) ? '手機瀏覽器' : '電腦瀏覽器';
+const CL = CLOUD && new CloudLib.Cloud(CLOUD, { get() { try { return JSON.parse(localStorage.getItem('drone-farm-cloud')); } catch (e) { return null; } }, set(o) { try { o ? localStorage.setItem('drone-farm-cloud', JSON.stringify(o)) : localStorage.removeItem('drone-farm-cloud'); } catch (e) { /* 這個瀏覽器不能存 */ } } },
+  (u, o) => { const c = new AbortController(), k = setTimeout(() => c.abort(), 12e3); return fetch(u, Object.assign({ signal: c.signal }, o)).finally(() => clearTimeout(k)); });
+let hold = !!(CL && CL.me), syncing = null, syncMsg = '', ask = null, away = 0;
+const ago = t => { const m = Math.max(0, Date.now() - t) / 60e3; return m < 1.5 ? '剛剛' : m < 90 ? Math.round(m) + ' 分鐘前' : m < 2160 ? Math.round(m / 60) + ' 小時前' : Math.round(m / 1440) + ' 天前'; };
+function sync(byHand) {
+  if (!CL || !CL.me || leaving || sim || ask && !byHand) return Promise.resolve(); if (syncing) return syncing;
+  return syncing = (async () => {
+    try {
+      const p = await CL.plan(S); if (leaving) return; syncMsg = '';
+      if (p.do === 'put') await CL.put(S, CHANGES[0].code, DEVICE); else if (p.do === 'take') await take(p.cloud); else if (p.do === 'ask') { const c = await CL.look(true); if (c) { ask = c; syncMsg = '兩台裝置的進度不一樣,還沒決定要用哪一份'; } }
+      if (byHand === true && !leaving && !ask && !syncMsg) toast('已經同步');
+    } catch (e) { if (e.code === 'CONFLICT') return; if (!e.code) console.error(e); syncMsg = e.code ? e.message : '同步時出了問題'; if (byHand === true || e.code === 'SIGNED_OUT') toast(syncMsg, true); }
+    finally { syncing = null; if ($('#acct')) acctSheet(); }
+  })();
+}
+// 換成雲端的進度。sure:玩家自己選的
+async function take(c, sure) {
+  const f = c.save ? c : await CL.look(true); if (!f || leaving) return; if (f.ver > CHANGES[0].code) { syncMsg = '雲端的進度是比較新的版本存的,請先更新遊戲'; toast(syncMsg, true); return; }
+  if (!sure && CL.me.touched && CloudLib.digest(S) !== CL.me.sum) return; // 等待的時候玩家開始玩了,下一次再決定
+  const o = JSON.parse(f.save); if (!o.items || !Array.isArray(o.grid) || !Array.isArray(o.progs)) throw new CloudLib.CloudError('BAD_SAVE'); const n = migrate(o); n.sound = S.sound; n.ver = CHANGES[0].code;
+  if (!CloudLib.blank(S) && CloudLib.digest(S) !== CloudLib.digest(n)) localStorage.setItem(OLD, JSON.stringify(S)); localStorage.setItem(KEY, JSON.stringify(n)); if (localStorage.getItem(KEY) === null) throw new CloudLib.CloudError('BAD_STORAGE');
+  CL.took(f, n); try { sessionStorage.took = f.device; } catch (e) { /* 只是少一句提示 */ } leaving = true; location.reload();
+}
+async function syncOpen() { hold = true; const k = setTimeout(() => toast('正在同步進度'), 500); await Promise.race([(async () => { if (syncing) await syncing; await sync(); })(), new Promise(r => setTimeout(r, 6000))]); clearTimeout(k); if (!leaving) hold = false; }
+function push() { if (!CL || !CL.me || leaving || sim || hold || ask || syncing || !(CL.me.touched || CL.me.own) || CloudLib.digest(S) === CL.me.sum) return syncing || Promise.resolve(); return syncing = CL.put(S, CHANGES[0].code, DEVICE, true).catch(() => { /* 下次打開再處理 */ }).finally(() => { syncing = null; }); }
+function onHide() { if (leaving) return; away = away || Date.now(); save(); push(); }
+function onShow() { const t = away; away = 0; if (CL && CL.me && t && Date.now() - t > 5000 && !leaving && !hold) syncOpen(); }
+window.onHide = onHide; window.onShow = onShow; window.onQuit = () => { onHide(); return syncing || Promise.resolve(); }; // App 關閉之前會等這個做完
+for (const e of ['pointerdown', 'keydown']) addEventListener(e, () => { if (CL) CL.touch(); }, true);
+try { const d = sessionStorage.took; if (d) { delete sessionStorage.took; setTimeout(() => toast(`已經換成${d}上的最新進度`), 600); } } catch (e) { /* 不能用就算了 */ }
+const about = s => { const h = s.stat.time / 3600; return `完成 ${s.mission} 個任務、${Object.values(s.up).reduce((a, b) => a + b, 0)} 級升級,農場時間 ${h < 1 ? Math.round(h * 60) + ' 分鐘' : h.toFixed(1) + ' 小時'}`; };
+function askSheet() {
+  const c = ask, s = migrate(JSON.parse(c.save)); sheet('要用哪一份進度?', `<p>雲端和這台裝置都有新的進度,只能留一份。</p><h4>雲端(${esc(c.device)},${ago(c.at)})</h4><p>${about(s)}</p><h4>這台${DEVICE}</h4><p>${about(S)}</p><div class="acts"><button class="btn hot" data-a="usecloud">用雲端的</button><button class="btn alt" data-a="uselocal">用這台的</button></div><p class="fine">選雲端的話,這台的進度會先保留一份,可以在「帳號與同步」換回來。</p>`);
+  onClose = () => { if (ask === c) { ask = null; setTimeout(() => { if (!syncing) syncMsg = '兩台裝置的進度不一樣,還沒決定要用哪一份'; }); } };
+}
+function acctSheet() {
+  let old = null; try { old = localStorage.getItem(OLD); } catch (e) { /* 沒有 */ } const m = CL.me;
+  if (m) return sheet('帳號與同步', `<div id="acct"></div><p><b>${esc(m.email)}</b></p><p>${syncMsg ? `<b style="color:var(--red)">${esc(syncMsg)}</b>` : m.at ? `上次同步:${ago(m.at)}` : '還沒有同步過'}</p><p>在其他裝置用同一個帳號登入,打開遊戲就會接著玩。</p><div class="acts"><button class="btn hot" data-a="syncnow">立即同步</button><button class="btn alt" data-a="logout">登出</button></div><div class="acts">${old ? '<button class="linkb" data-a="oldsave">換回上一份進度</button>' : ''}<button class="linkb" data-a="delacct" style="color:var(--red)">刪除帳號</button></div>`);
+  sheet('帳號與同步', `<p>登入後,手機和電腦的進度會自動同步。不登入也能照常玩。</p><form id="aform"><label>email<input type="email" id="amail" autocomplete="username" inputmode="email" autocapitalize="off" spellcheck="false" required></label><label style="display:block;margin-top:12px">密碼,至少 6 個字<input type="password" id="apass" autocomplete="current-password" minlength="6" required></label><div class="acts"><button class="btn hot" type="submit" data-k="in">登入</button><button class="btn alt" type="submit" data-k="up">註冊新帳號</button></div></form><div class="acts"><button class="linkb" data-a="forgot">忘記密碼</button></div><p class="fine">雲端只會保存你的 email、農場進度和程式。密碼由 Google 的 Firebase 保管。請不要使用其他網站的密碼。</p>`);
+  $('#aform').addEventListener('submit', async e => {
+    e.preventDefault(); const up = e.submitter && e.submitter.dataset.k === 'up', bs = [...$('#aform').querySelectorAll('button')]; bs.forEach(b => b.disabled = true);
+    try { await CL[up ? 'signUp' : 'signIn']($('#amail').value.trim(), $('#apass').value); syncMsg = ''; toast(up ? '註冊好了' : '登入了'); acctSheet(); await sync(true); if (ask) close(); } catch (x) { bs.forEach(b => b.disabled = false); toast(x.code ? x.message : '登入時出了問題', true); if (!x.code) console.error(x); }
+  });
+}
+
 /* ---------- 版面:跟著手機鍵盤縮放 ---------- */
 const vv = window.visualViewport;
 let fullH = innerHeight, lastW = innerWidth;
@@ -556,7 +609,7 @@ if (vv) vv.addEventListener('resize', fit); addEventListener('resize', fit); ta.
 /* ---------- 主迴圈 ---------- */
 let lt = 0, acc = 0, runLine = -1, crewLine = '', teamKey = '';
 function frame(t) {
-  requestAnimationFrame(frame); const dt = Math.min(.1, Math.max(0, (t - lt) / 1000)); lt = t; if (leaving) return;
+  requestAnimationFrame(frame); const dt = Math.min(.1, Math.max(0, (t - lt) / 1000)); lt = t; if (leaving || hold) return;
   if (!sim) { const now = Date.now(), gone = S.seen > 0 ? (now - S.seen) / 1000 : 0; S.seen = now; if (gone > 1) startAway(gone); }
   if (sim) return; // 補算時不重畫農田,把時間留給計算
   g.tick(dt);
@@ -564,17 +617,17 @@ function frame(t) {
   stepUI();
   const d = g.runOf(S.cur), l = d ? d.run.it.line : -1; if (isB()) B.mark('run', l > 0 ? l : -1); if (l !== runLine) { runLine = l; const b = $('#runbar'); b.style.display = l > 0 ? 'block' : 'none'; b.style.top = PT + (l - 1) * LH + 'px'; }
   const mates = g.crew(S.cur).map(d => [d.run.it.line, Art.DRONES[d.i]]); if (isB()) B.crew(mates); const ck = isB() ? '' : mates.join(); if (ck !== crewLine) { crewLine = ck; $('#crew').innerHTML = isB() ? '' : mates.map(([n, c]) => `<i style="top:${PT + (n - 1) * LH}px;--c:${c}"></i>`).join(''); }
-  acc += dt; if (acc > .12) { acc = 0; const tk = g.drones.map(d => d.run ? d.run.pi : '-').join(); if (tk !== teamKey) { teamKey = tk; tabs(); } if (!S.lang && !first && $('#sheet').hidden) langSheet(true); items(); watchFarm(); if (news && $('#sheet').hidden) newsSheet(); if (fresh && $('#sheet').hidden) updSheet(); goal(); if (view === 'up' && $('#sheet').hidden) upgrades(); }
+  acc += dt; if (acc > .12) { acc = 0; const tk = g.drones.map(d => d.run ? d.run.pi : '-').join(); if (tk !== teamKey) { teamKey = tk; tabs(); } if (!S.lang && !first && $('#sheet').hidden) langSheet(true); items(); watchFarm(); if (news && $('#sheet').hidden) newsSheet(); if (fresh && $('#sheet').hidden) updSheet(); if (ask && $('#sheet').hidden) askSheet(); goal(); if (view === 'up' && $('#sheet').hidden) upgrades(); }
 }
 ITEMS.forEach(i => icons[i] = Art.icon(i));
 scene = new Art.Scene($('#cv'), g); punct($('#app')); show('farm'); loadProg(); goal(); items(); fit();
-setInterval(() => { if (!leaving) save(); }, 5000); document.addEventListener('visibilitychange', () => { if (document.hidden && !leaving) save(); }); addEventListener('pagehide', () => { if (!leaving) save(); });
+setInterval(() => { if (!leaving) save(); }, 5000); document.addEventListener('visibilitychange', () => document.hidden ? onHide() : onShow()); addEventListener('pagehide', () => { if (!leaving) save(); });
 S.runs.forEach(i => g.start(i)); tabs(); runBtn(); // 上次關掉遊戲時還在執行的程式
 if (first) {
   sheet(null, '<div class="mark"><h3>無人機<br>農場</h3><canvas id="cover" width="750" height="570"></canvas><p>寫程式,讓無人機幫你種田</p></div><button class="btn hot" data-a="close">開始耕種</button>', 'sack');
   const c = $('#cover').getContext('2d'); c.scale(3, 3); for (let i = 0; i < 5; i++) { c.save(); c.translate(33 + i * 46, 158); c.scale(92, 92); Art.ART.rice(c, 1, true); c.restore(); } Art.drone(c, 125, 66, 118, '#f6be2c', .02, 0, -.06);
   onClose = () => { langSheet(true); onClose = () => { if (!S.lang) S.lang = 'py'; save(); goalSheet(); }; };
 }
-requestAnimationFrame(t => { lt = t; frame(t); }); checkUpdate();
+requestAnimationFrame(t => { lt = t; frame(t); }); checkUpdate(); if (hold) syncOpen(); if (CL) setInterval(() => { if (!document.hidden && !hold) sync(); }, 60e3);
 window.__farm = { g, get S() { return S; } };
 })();

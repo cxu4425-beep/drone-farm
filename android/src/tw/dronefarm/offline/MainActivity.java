@@ -7,15 +7,24 @@ import android.net.Uri;
 import android.os.Bundle;
 import android.provider.Settings;
 import android.webkit.JavascriptInterface;
+import android.webkit.WebResourceRequest;
+import android.webkit.WebResourceResponse;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
+import android.webkit.WebViewClient;
+import java.io.ByteArrayInputStream;
 import java.io.File;
+import java.util.Arrays;
+import java.util.List;
 import java.util.concurrent.atomic.AtomicBoolean;
 import org.json.JSONObject;
 
-/** 顯示 assets 裡的遊戲頁面,並幫它檢查、下載和安裝新版。頁面本身不能連線。 */
+/** 顯示 assets 裡的遊戲頁面,並幫它檢查、下載和安裝新版。頁面只能連到帳號和同步用的 Firebase。 */
 public class MainActivity extends Activity {
+    private static final List<String> CLOUD = Arrays.asList("identitytoolkit.googleapis.com", "securetoken.googleapis.com", "firestore.googleapis.com"); // 登入之後才會用到
     private WebView web;
+    private final Runnable rest = () -> web.onPause();
+    private static final String PAGE = "file:///android_asset/index.html";
     private final AtomicBoolean checking = new AtomicBoolean(), installing = new AtomicBoolean(); // 分開記,檢查到一半也能開始安裝
     private boolean waitAllow;
 
@@ -28,11 +37,23 @@ public class MainActivity extends Activity {
         WebSettings s = web.getSettings();
         s.setJavaScriptEnabled(true);
         s.setDomStorageEnabled(true); // 存檔
-        s.setBlockNetworkLoads(true);
         s.setTextZoom(100);
+        web.setWebViewClient(new WebViewClient() {
+            @Override
+            public WebResourceResponse shouldInterceptRequest(WebView v, WebResourceRequest r) { // 其他網址一律擋下
+                Uri u = r.getUrl();
+                boolean ok = u.toString().startsWith(PAGE) || "https".equals(u.getScheme()) && CLOUD.contains(u.getHost()) || "data".equals(u.getScheme()) || "blob".equals(u.getScheme());
+                return ok ? null : new WebResourceResponse("text/plain", "utf-8", 403, "Blocked", null, new ByteArrayInputStream(new byte[0]));
+            }
+
+            @Override
+            public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest r) {
+                return !r.getUrl().toString().startsWith(PAGE);
+            }
+        });
         web.addJavascriptInterface(new Updater(), "Updater");
         setContentView(web);
-        web.loadUrl("file:///android_asset/index.html");
+        web.loadUrl(PAGE);
     }
 
     /** 遊戲頁面可以使用的功能。結果用 window.onUpdater(種類, 內容) 傳回去。 */
@@ -120,14 +141,18 @@ public class MainActivity extends Activity {
 
     @Override
     protected void onPause() {
-        web.onPause();
+        // 留幾秒給頁面把進度存到雲端,再讓它休息
+        web.evaluateJavascript("window.onHide && onHide()", null);
+        web.postDelayed(rest, 5000);
         super.onPause();
     }
 
     @Override
     protected void onResume() {
         super.onResume();
+        web.removeCallbacks(rest);
         web.onResume();
+        web.evaluateJavascript("window.onShow && onShow()", null);
         if (waitAllow) {
             waitAllow = false;
             if (getPackageManager().canRequestPackageInstalls()) tell("allowed", "");
@@ -136,6 +161,7 @@ public class MainActivity extends Activity {
 
     @Override
     protected void onDestroy() {
+        web.removeCallbacks(rest);
         web.destroy();
         super.onDestroy();
     }

@@ -1,4 +1,4 @@
-// 無人機農場 Windows 版:一個視窗顯示內建的遊戲頁面,並幫它檢查、下載和換上新版。頁面本身不能連線。
+// 無人機農場 Windows 版:一個視窗顯示內建的遊戲頁面,並幫它檢查、下載和換上新版。頁面只能連到帳號和同步用的 Firebase。
 // 用 Windows 內建的 .NET Framework 編譯器(C# 5)編譯,見 build-exe.js。
 using System;
 using System.Diagnostics;
@@ -102,6 +102,7 @@ static class Program {
 
 class Farm : Form {
     const string Origin = "https://drone-farm.example/";
+    static readonly string[] Cloud = { "identitytoolkit.googleapis.com", "securetoken.googleapis.com", "firestore.googleapis.com" }; // 登入之後才會用到
     // 遊戲頁面可以使用的功能。結果用 window.onUpdater(種類, 內容) 傳回去
     const string Bridge = "(()=>{const p=(...a)=>chrome.webview.postMessage(a.join('\\n'));window.Updater={os:'win',check(){p('check')},install(n,s,z){p('install',n,s,z)},browser(n){p('browser',n)},restart(){p('restart')},full(){p('full')}}})()";
     readonly WebView2 web = new WebView2();
@@ -165,6 +166,7 @@ class Farm : Form {
         c.Settings.IsPasswordAutosaveEnabled = false;
         c.AddWebResourceRequestedFilter("*", CoreWebView2WebResourceContext.All);
         c.WebResourceRequested += delegate(object s, CoreWebView2WebResourceRequestedEventArgs e) { // 只有遊戲頁面本身,其他一律擋下
+            if (CanReach(e.Request.Uri)) return;
             bool page = e.Request.Uri == Origin;
             e.Response = c.Environment.CreateWebResourceResponse(page ? new MemoryStream(Program.Resource("index.html")) : null, page ? 200 : 403, page ? "OK" : "Blocked", "Content-Type: text/html; charset=utf-8\r\nCache-Control: no-store");
         };
@@ -175,6 +177,15 @@ class Farm : Form {
         await c.AddScriptToExecuteOnDocumentCreatedAsync(Bridge);
         c.Navigate(Origin);
         web.Focus();
+    }
+
+    static bool CanReach(string url) {
+        Uri u;
+        if (!Uri.TryCreate(url, UriKind.Absolute, out u)) return false;
+#if TEST
+        if (u.Scheme == "http" && u.Host == "127.0.0.1") return true;
+#endif
+        return u.Scheme == "https" && Array.IndexOf(Cloud, u.Host) >= 0;
     }
 
     async void Message(object sender, CoreWebView2WebMessageReceivedEventArgs e) {
@@ -218,7 +229,7 @@ class Farm : Form {
         else { FormBorderStyle = FormBorderStyle.Sizable; WindowState = before; }
     }
 
-    // 關閉之前先請頁面存檔
+    // 關閉之前先請頁面存檔,登入的話也存到雲端。視窗先藏起來,不用等
     protected override async void OnFormClosing(FormClosingEventArgs e) {
         base.OnFormClosing(e);
         if (saved || web.CoreWebView2 == null) return;
@@ -230,7 +241,8 @@ class Farm : Form {
             Rectangle r = WindowState == FormWindowState.Normal ? Bounds : RestoreBounds;
             File.WriteAllText(place, string.Join(",", new object[] { r.X, r.Y, r.Width, r.Height, WindowState == FormWindowState.Maximized ? 1 : 0 }));
         } catch (IOException) { } catch (UnauthorizedAccessException) { }
-        try { await Task.WhenAny(web.CoreWebView2.ExecuteScriptAsync("dispatchEvent(new Event('pagehide'))"), Task.Delay(2000)); } catch (Exception) { }
+        Hide();
+        try { await Task.WhenAny(web.CoreWebView2.CallDevToolsProtocolMethodAsync("Runtime.evaluate", "{\"expression\":\"window.onQuit ? onQuit() : 0\",\"awaitPromise\":true}"), Task.Delay(6000)); } catch (Exception) { }
         Close();
     }
 

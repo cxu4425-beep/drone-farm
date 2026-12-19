@@ -159,7 +159,7 @@ code, pre, .mono { font-family: var(--mono); font-variant-ligatures: none; }
 .race { margin: 6px 0 2px; } .race div { display: grid; grid-template-columns: 5.2em 1fr; align-items: center; gap: 2px 10px; margin: 7px 0; font-weight: 700; font-size: 15px; } .race i { display: block; height: 22px; min-width: 6px; border-radius: 3px; background: var(--leaf); } .race .me i { background: var(--mute); } .race .solo i { background: #8cc48f; } .race .no i { background: repeating-linear-gradient(135deg, var(--red) 0 6px, #e98b85 6px 12px); } .race u { text-decoration: none; grid-column: 2; font-variant-numeric: tabular-nums; }
 .tips { margin: 8px 0 0; padding: 0; list-style: none; } .tips li { padding: 10px 0; border-bottom: 1px solid var(--line); } .tips b { display: block; } .tips button { color: var(--ink); font-weight: 700; text-decoration: underline; text-underline-offset: 3px; min-height: 36px; }
 .have { display: grid; gap: 6px; margin: 8px 0; } .have div { display: grid; grid-template-columns: 30px 1fr auto; align-items: center; gap: 8px; font-weight: 700; font-size: 14px; font-variant-numeric: tabular-nums; } .have img { width: 28px; height: 28px; } .have s { display: block; height: 10px; border-radius: 5px; background: var(--line); overflow: hidden; text-decoration: none; } .have s i { display: block; height: 100%; background: var(--leaf); }
-.linkb { min-height: 44px; font-weight: 700; text-decoration: underline; text-underline-offset: 3px; }
+.btn:disabled { opacity: .5; cursor: default; } .linkb { min-height: 44px; font-weight: 700; text-decoration: underline; text-underline-offset: 3px; }
 
 /* 導覽 */
 #nav { flex: none; display: flex; height: calc(56px + var(--sb)); padding-bottom: var(--sb); background: var(--sack); border-top: 2px solid var(--ink); }
@@ -226,7 +226,7 @@ pre.diff { padding: 8px 0 !important; } pre.diff div { padding: 1px 12px; min-wi
 .btn.alt { background: none; box-shadow: inset 0 0 0 2px var(--ink); color: var(--ink); } .btn.hot { background: var(--gold); color: var(--night); } .btn.red { background: var(--red); }
 .logs { font-size: 15px; } .logs div { padding: 7px 0; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; } .logs div.w { color: #8a5a00; font-weight: 600; } .logs small { display: block; font-weight: 400; color: var(--mute); font-size: 14px; }
 .done li { padding: 6px 0; } .done { list-style: none; padding: 0; } .done li::before { content: "○"; margin-right: 8px; } .done li.ok { color: var(--leaf); } .done li.ok::before { content: "●"; }
-#sheet input[type=text], #sheet textarea { width: 100%; font: 16px var(--ui); padding: 10px 12px; border: 2px solid var(--ink); border-radius: 8px; background: #fff; color: var(--ink); margin-top: 8px; }
+#sheet input, #sheet textarea { width: 100%; font: 16px var(--ui); padding: 10px 12px; border: 2px solid var(--ink); border-radius: 8px; background: #fff; color: var(--ink); margin-top: 8px; }
 .set { display: flex; justify-content: space-between; align-items: center; min-height: 56px; border-bottom: 1px solid var(--line); gap: 12px; width: 100%; text-align: left; font-weight: 600; } .set small { font-weight: 400; color: var(--mute); }
 
 #toast { position: fixed; left: 50%; top: calc(58px + var(--st)); transform: translate(-50%, -12px); z-index: 20; max-width: 92%; width: max-content; padding: 10px 18px; border-radius: 10px; background: var(--leaf); color: #fff; font-weight: 700; opacity: 0; transition: .2s; pointer-events: none; text-align: center; }

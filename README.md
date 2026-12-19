@@ -7,7 +7,8 @@
 - 一支程式可以用 `spawn` 派出好幾台無人機同時工作
 - 農場顧問會試跑幾種種法,告訴你怎麼種最快
 - 離開遊戲後,無人機會繼續工作
-- 沒有網路也能玩。App 只有在檢查和下載新版時才會連線
+- 可以登入帳號,讓手機和電腦的進度自動同步(不登入也能玩)
+- 沒有網路也能玩。只有檢查和下載新版、登入後同步進度時才會連線
 
 ## 安裝
 
@@ -37,6 +38,12 @@ node release.js              # 測試、打包並發布新版
 打包 APK 需要自己的簽章:`android/farm.keystore`,以及寫著 `{ "password": "…" }` 的 `android/signing.local.json`。憑證的 SHA-256 要和 `android/signer.txt` 相同。
 
 打包 Windows 版要先從 NuGet 下載 [Microsoft.Web.WebView2](https://www.nuget.org/packages/Microsoft.Web.WebView2),把 `Microsoft.Web.WebView2.Core.dll`、`Microsoft.Web.WebView2.WinForms.dll`(.NET Framework 版)、x64 的 `WebView2Loader.dll` 和 `LICENSE.txt` 放進 `windows/lib`。
+
+## 帳號與同步
+
+帳號用 Firebase Authentication,進度存在 Cloud Firestore。根目錄的 `cloud.json` 寫著 `{ "key": "…", "project": "…" }`,沒有這個檔案時,遊戲就沒有帳號功能。這兩個值是公開的識別資料,不是密碼,權限由 [firebase/firestore.rules](firebase/firestore.rules) 控管:每個人只能讀寫自己的存檔。
+
+`node test/cloud.js` 用假的 Firebase 測試同步。
 
 ## 使用的軟體
 
