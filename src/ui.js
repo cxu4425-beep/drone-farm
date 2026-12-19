@@ -67,7 +67,8 @@ function goal() {
 /* ---------- 編輯器 ---------- */
 const ta = $('#ta'), hl = $('#hl'), ed = $('#ed'), gut = $('#gut'); const LH = 24, PT = 8;
 const prog = () => S.progs[S.cur]; let dbg = null, stepKey = '';
-let hist = [], histT = 0;
+let hist = [], redo = [], histT = 0;
+const WIDE = matchMedia('(min-width: 800px)'), MOUSE = matchMedia('(hover: hover) and (pointer: fine)'), PC = !!(window.Updater && Updater.os === 'win'); // 寬螢幕、有滑鼠和鍵盤、Windows 版
 const lang = () => Langs.valid(prog().lang), CODEX = () => Langs.codex(lang()); // 圖鑑、任務範例、按鈕都跟著目前這支程式的語言
 const COL = {}; for (const l of LANGS) { const py = l.id === 'py', c = l.id === 'c' || l.id === 'cpp'; COL[l.id] = new RegExp((py ? '(#.*$)|(f?"(?:\\\\.|[^"\\\\])*"?|f?\'(?:\\\\.|[^\'\\\\])*\'?)' : `(\\/\\/.*$|\\/\\*.*?(?:\\*\\/|$)${c ? '|^\\s*#.*$' : ''})|("(?:\\\\.|[^"\\\\])*"?|'(?:\\\\.|[^'\\\\])*'?${l.id === 'js' ? '|`(?:\\\\.|[^`\\\\])*`?' : ''})`) + '|(\\b\\d[\\d.]*\\b)|([\\p{L}_][\\p{L}\\p{N}_]*)|([&<>])', 'gu'); }
 const CONST = new Set(['Up', 'Down', 'Left', 'Right', ...Object.values(CROPS).map(c => c.name)]);
@@ -108,15 +109,15 @@ function changed() {
   paint(); caret(true); sug(); clearTimeout(lintT); lintT = setTimeout(lint, 900);
 }
 function lint() { if (g.runOf(S.cur)) return; const e = g.compile(ta.value, lang()).error; err = e; errPi = S.cur; paintErr(); }
-function edit(a, b, t, sel) { snap(true); ta.setRangeText(t, a, b, 'end'); if (sel !== undefined) ta.selectionStart = ta.selectionEnd = sel; changed(); }
+function edit(a, b, t, sel) { snap(true); redo = []; ta.setRangeText(t, a, b, 'end'); if (sel !== undefined) ta.selectionStart = ta.selectionEnd = sel; changed(); }
 function loadProg() {
   if (isB() && !Blocks.can(prog().src)) { prog().lang = 'py'; toast('這支程式有積木拼不出來的寫法,改用 Python 打開', true); }
   const b = isB(); document.body.classList.toggle('blocks', b); $('#bw').hidden = !b; if (b) B.load(prog().src); loadText(); if (scene && view === 'farm') scene.resize();
 }
-function loadText() { symbols(); ta.value = prog().src; ta.selectionStart = ta.selectionEnd = ta.value.length; hist = []; before = { v: ta.value, p: ta.value.length }; err = null; ed.scrollTop = 0; ed.scrollLeft = 0; paint(); sug(); tabs(); runBtn(); lint(); }
+function loadText() { redo = []; symbols(); ta.value = prog().src; ta.selectionStart = ta.selectionEnd = ta.value.length; hist = []; before = { v: ta.value, p: ta.value.length }; err = null; ed.scrollTop = 0; ed.scrollLeft = 0; paint(); sug(); tabs(); runBtn(); lint(); }
 ta.addEventListener('input', e => {
   const v = ta.value, p = ta.selectionStart, o = before;
-  if (o.v !== v && (Date.now() - histT > 600 || Math.abs(v.length - o.v.length) > 1)) { hist.push(o); if (hist.length > 200) hist.shift(); } histT = Date.now();
+  if (o.v !== v && (Date.now() - histT > 600 || Math.abs(v.length - o.v.length) > 1)) { hist.push(o); if (hist.length > 200) hist.shift(); } histT = Date.now(); redo = []; popOn = !e.isComposing && e.inputType !== 'insertFromPaste' && MOUSE.matches; popI = 0;
   if (!e.isComposing && v.length === o.v.length + 1 && v[p - 1] === '\n') { // 換行自動縮排
     const l = v.slice(v.lastIndexOf('\n', p - 2) + 1, p - 1), [s, c] = afterNl(l, v, p); if (s) { ta.setRangeText(s, p, p, 'end'); ta.selectionStart = ta.selectionEnd = p + c; }
   } else if (!e.isComposing && v.length === o.v.length + 1 && v[p - 1] === '}' && lang() !== 'py') { // 右大括號自動對齊
@@ -134,7 +135,27 @@ function afterNl(l, v, p) {
   return !rest && v.split('{').length > v.split('}').length ? [s + '\n' + i + '}', s.length] : [s, s.length];
 }
 function openIndent(v, p) { let n = 0; for (let i = p - 1; i >= 0; i--) { if (v[i] === '}') n++; else if (v[i] === '{' && n-- === 0) return /^ */.exec(v.slice(v.lastIndexOf('\n', i) + 1, i))[0]; } return ''; }
-ta.addEventListener('keydown', e => { if (e.key === 'Tab') { e.preventDefault(); KEYS[e.shiftKey ? 'out' : 'in'](); } else if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') { e.preventDefault(); ACT.run(); } else if ((e.ctrlKey || e.metaKey) && e.key === 'z') { e.preventDefault(); KEYS.undo(); } });
+ta.addEventListener('keydown', e => {
+  if (e.isComposing) return; const c = e.ctrlKey || e.metaKey, k = e.key.toLowerCase(), go = f => { e.preventDefault(); f(); };
+  if (!$('#pop').hidden) {
+    if (k === 'tab' && !e.shiftKey) return go(() => takeSug(popI)); if (k === 'escape') { e.stopPropagation(); return go(popOff); }
+    if (k === 'arrowdown' || k === 'arrowup') return go(() => { const n = Math.min(8, sugs.length); popI = (popI + (k === 'arrowdown' ? 1 : n - 1)) % n; drawPop(); });
+    if (/^(arrow|home|end|page|enter)/.test(k)) popOff();
+  }
+  if (k === 'tab') go(KEYS[e.shiftKey ? 'out' : 'in']); else if (c && (k === 'y' || k === 'z' && e.shiftKey)) go(KEYS.redo); else if (c && k === 'z') go(KEYS.undo); else if (c && k === '/') go(KEYS.note);
+});
+/* 打字時在游標旁邊列出建議(有鍵盤時) */
+let popOn = false, popI = 0; const popOff = () => { popOn = false; drawPop(); };
+function takeSug(i) { const x = sugs[i]; popOn = false; if (x) { edit(x.a, ta.selectionEnd, x.t, x.c >= 0 ? x.a + x.c : undefined); ta.focus(); } drawPop(); }
+function drawPop() {
+  const p = $('#pop'), on = popOn && document.activeElement === ta && !isB() && !ta.readOnly && ta.selectionStart === ta.selectionEnd && sugs.length && sugs[0].a < ta.selectionStart; p.hidden = !on; if (!on) return;
+  p.innerHTML = sugs.slice(0, 8).map((x, i) => `<button data-g="${i}" class="${i === popI ? 'on' : ''}" tabindex="-1">${esc(x.label)}</button>`).join('') + '<small>Tab 採用,↑↓ 選擇</small>'; punct(p);
+  const r = $('#pad').getBoundingClientRect(), [x, y] = caretXY(), h = p.offsetHeight, top = r.top + y + LH + 4, e = ed.getBoundingClientRect(); if (r.top + y < e.top || r.top + y > e.bottom) { p.hidden = true; return; }
+  p.style.left = Math.max(8, Math.min(r.left + x - 12, innerWidth - p.offsetWidth - 8)) + 'px'; p.style.top = (top + h > innerHeight - 8 ? r.top + y - h - 4 : top) + 'px';
+}
+$('#pop').addEventListener('mousedown', e => e.preventDefault()); $('#pop').addEventListener('click', e => { const b = e.target.closest('button'); if (b) takeSug(+b.dataset.g); });
+ed.addEventListener('scroll', () => { if (!$('#pop').hidden) drawPop(); }); ta.addEventListener('blur', () => popOff()); ta.addEventListener('mousedown', () => popOff());
+for (const q of ['#sug', '#tablist', '#items']) $(q).addEventListener('wheel', e => { if (!e.deltaX && e.deltaY) { $(q).scrollLeft += e.deltaY; e.preventDefault(); } }, { passive: false }); // 滑鼠滾輪左右捲動
 document.addEventListener('selectionchange', () => { if (document.activeElement === ta) { before.p = ta.selectionStart; caret(true); sug(); } });
 ta.addEventListener('click', () => { caret(); sug(); });
 const lineAt = p => { const v = ta.value, a = v.lastIndexOf('\n', p - 1) + 1; let b = v.indexOf('\n', p); if (b < 0) b = v.length; return [a, b, v.slice(a, b)]; };
@@ -144,10 +165,15 @@ function shift(dir) {
   snap(true); ta.setRangeText(all, a, b); ta.selectionStart = Math.max(a, s + d0); ta.selectionEnd = Math.max(a, e + all.length - (b - a)); changed();
 }
 const KEYS = {
+  redo() { const h = redo.pop(); if (!h) return toast('沒有可以重做的內容', true); hist.push({ v: ta.value, p: ta.selectionStart }); ta.value = h.v; ta.selectionStart = ta.selectionEnd = Math.min(h.p, h.v.length); changed(); },
+  note() { // 加上或拿掉註解
+    const s = ta.selectionStart, e = ta.selectionEnd, [a] = lineAt(s), [, b] = lineAt(e), ls = ta.value.slice(a, b).split('\n'), c = ED[lang()].com, on = ls.every(l => !l.trim() || l.trimStart().startsWith(c)), min = Math.min(...ls.filter(l => l.trim()).map(l => /^ */.exec(l)[0].length));
+    if (!Number.isFinite(min)) return; const out = ls.map(l => !l.trim() ? l : on ? l.replace(c === '#' ? /^( *)# ?/ : /^( *)\/\/ ?/, '$1') : l.slice(0, min) + c + ' ' + l.slice(min)).join('\n'); edit(a, b, out); if (s === e) ta.selectionStart = ta.selectionEnd = Math.max(a, s + out.length - (b - a)); else { ta.selectionStart = a; ta.selectionEnd = a + out.length; }
+  },
   in: () => shift(1), out: () => shift(-1),
   nl() { const p = ta.selectionStart, [a, , l] = lineAt(p); const [s, c] = afterNl(l.slice(0, p - a), ta.value, ta.selectionEnd); edit(p, ta.selectionEnd, '\n' + s, p + 1 + c); },
   bs() { const p = ta.selectionStart, e = ta.selectionEnd; if (p !== e) return edit(p, e, ''); if (!p) return; const [a] = lineAt(p), l = ta.value.slice(a, p); edit(/^ +$/.test(l) ? p - ((l.length - 1) % 4 + 1) : p - 1, p, ''); },
-  undo() { let h = hist.pop(); while (h && h.v === ta.value) h = hist.pop(); if (!h) return toast('沒有可以復原的內容', true); ta.value = h.v; ta.selectionStart = ta.selectionEnd = Math.min(h.p, h.v.length); changed(); }
+  undo() { let h = hist.pop(); while (h && h.v === ta.value) h = hist.pop(); if (!h) return toast('沒有可以復原的內容', true); redo.push({ v: ta.value, p: ta.selectionStart }); ta.value = h.v; ta.selectionStart = ta.selectionEnd = Math.min(h.p, h.v.length); changed(); }
 };
 let symL = ''; function symbols() { const l = lang(); if (l === symL) return; symL = l; $('#syms').innerHTML = ED[l].syms.map(c => `<button data-s="${esc(c)}">${esc(c)}</button>`).join(''); $('#syms').scrollLeft = 0; }
 
@@ -213,11 +239,11 @@ function sug() {
   drawSug();
 }
 function drawSug() {
-  const box = $('#sug'), html = sugs.map((x, i) => `<button data-g="${i}">${esc(x.label.trim() ? x.label : '␣')}</button>`).join(''); if (box._h !== html) { box.innerHTML = html; box._h = html; box.scrollLeft = 0; }
+  drawPop(); const box = $('#sug'), html = sugs.map((x, i) => `<button data-g="${i}">${esc(x.label.trim() ? x.label : '␣')}</button>`).join(''); if (box._h !== html) { box.innerHTML = html; box._h = html; box.scrollLeft = 0; }
 }
 $('#keys').addEventListener('mousedown', e => e.preventDefault()); $('#sug').addEventListener('mousedown', e => e.preventDefault());
 $('#keys').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; if (b.dataset.k) return KEYS[b.dataset.k](); const p = ta.selectionStart, [a] = lineAt(p); if (b.dataset.s === '}' && lang() !== 'py' && /^ *$/.test(ta.value.slice(a, p))) edit(a, ta.selectionEnd, openIndent(ta.value, p) + '}'); else edit(p, ta.selectionEnd, b.dataset.s); });
-$('#sug').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; const x = sugs[b.dataset.g]; edit(x.a, ta.selectionEnd, x.t, x.c >= 0 ? x.a + x.c : undefined); });
+$('#sug').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; takeSug(+b.dataset.g); });
 
 /* ---------- 程式分頁與執行 ---------- */
 function tabs() {
@@ -314,7 +340,7 @@ function upgrades(force) {
 }
 
 /* ---------- 動作 ---------- */
-function show(v) { view = v; for (const k of ['farm', 'codex', 'up']) $('#v-' + k).hidden = k !== v; document.querySelectorAll('#nav button').forEach(b => b.classList.toggle('on', b.dataset.v === v)); if (v === 'codex') codex(); if (v === 'up') upgrades(true); if (v === 'farm') { scene.resize(); caret(); } }
+function show(v) { view = v; for (const k of ['farm', 'codex', 'up']) $('#v-' + k).hidden = k !== v && !(k === 'farm' && WIDE.matches); document.querySelectorAll('#nav button').forEach(b => b.classList.toggle('on', b.dataset.v === v)); if (v === 'codex') codex(); if (v === 'up') upgrades(true); if (v === 'farm') { scene.resize(); caret(); } }
 let wasStep = false;
 function launch(stepping) {
   wasStep = stepping; dbg = null; prog().src = ta.value; clearTimeout(lintT); ta.blur(); syncB(); const r = g.start(S.cur, stepping); err = null;
@@ -375,14 +401,15 @@ const ACT = {
     save(); close(); if (view === 'codex') codex();
   },
   settings() {
-    sheet('設定', `<button class="set" data-a="simple"><span>簡單模式<br><small>不用打字,用積木拼出程式</small></span><span>${isB() ? '開' : '關'}</span></button><button class="set" data-a="sound"><span>音效</span><span>${S.sound ? '開' : '關'}</span></button><button class="set" data-a="lang"><span>程式語言<br><small>每支程式可以用不同的語言</small></span><span>${LG[lang()].name}</span></button><button class="set" data-a="log"><span>執行紀錄<br><small>程式說的話和無人機的提醒</small></span></button><button class="set" data-a="backup"><span>備份與還原<br><small>換手機時,用文字搬移進度</small></span></button><button class="set" data-a="reset"><span style="color:var(--red)">重新開始</span></button><h4>這一版(${CHANGES[0].name})更新了什麼</h4>${notes(CHANGES[0])}<div class="acts">${window.Updater ? '<button class="btn alt" data-a="checkup">檢查更新</button>' : ''}<button class="btn alt" data-a="oldnotes">之前的更新</button></div>${canSave ? '' : '<p><b style="color:var(--red)">這個瀏覽器不允許存檔,關閉後進度會消失。請先用「備份與還原」保存。</b></p>'}`);
+    sheet('設定', `<button class="set" data-a="simple"><span>簡單模式<br><small>不用打字,用積木拼出程式</small></span><span>${isB() ? '開' : '關'}</span></button><button class="set" data-a="sound"><span>音效</span><span>${S.sound ? '開' : '關'}</span></button><button class="set" data-a="lang"><span>程式語言<br><small>每支程式可以用不同的語言</small></span><span>${LG[lang()].name}</span></button>${MOUSE.matches ? '<button class="set" data-a="hotkeys"><span>鍵盤快捷鍵<br><small>不用滑鼠也能執行和除錯</small></span></button>' : ''}<button class="set" data-a="log"><span>執行紀錄<br><small>程式說的話和無人機的提醒</small></span></button><button class="set" data-a="backup"><span>備份與還原<br><small>換裝置時,用文字搬移進度</small></span></button><button class="set" data-a="reset"><span style="color:var(--red)">重新開始</span></button><h4>這一版(${CHANGES[0].name})更新了什麼</h4>${notes(CHANGES[0])}<div class="acts">${window.Updater ? '<button class="btn alt" data-a="checkup">檢查更新</button>' : ''}<button class="btn alt" data-a="oldnotes">之前的更新</button></div>${canSave ? '' : '<p><b style="color:var(--red)">這個瀏覽器不允許存檔,關閉後進度會消失。請先用「備份與還原」保存。</b></p>'}`);
   },
   oldnotes() { sheet('之前的更新', CHANGES.slice(1).map(c => `<h4>${esc(c.name)} 版</h4>${notes(c)}`).join('') + '<div class="acts"><button class="btn alt" data-a="settings">回到設定</button></div>'); },
-  checkup() { checkUpdate(true); }, update() { runUpdate(); }, allow() { Updater.allow(); }, webdl() { save(); Updater.browser(updSheet.u.name); },
+  checkup() { checkUpdate(true); }, update() { runUpdate(); }, allow() { Updater.allow(); }, reopen() { save(); Updater.restart(); }, webdl() { save(); Updater.browser(updSheet.u.name); },
   simple() { ACT.setlang({ l: isB() ? Langs.valid(S.text) : 'bk' }); show('farm'); },
   undo() { if (B.free()) B.undo(); }, big() { document.body.classList.toggle('big'); scene.resize(); },
+  hotkeys() { sheet('鍵盤快捷鍵', `<div class="keysl">${[['Ctrl + Enter', '執行或停止程式'], ['F10', '逐步執行、下一行'], ['Tab', '採用建議;沒有建議時往右縮排'], ['Shift + Tab', '往左退一層'], ['Ctrl + /', '加上或拿掉註解'], ['Ctrl + Z', '復原'], ['Ctrl + Y', '重做'], ['Delete', '刪除選到的積木'], ['Ctrl + D', '複製選到的積木'], ['Alt + 1、2、3', '農田、圖鑑、升級'], ['Esc', '關閉面板、回到農田'], ...(PC ? [['F11', '全螢幕']] : [])].map(([k, t]) => `<span>${k.split(/ \+ |、/).map(x => `<kbd>${x}</kbd>`).join(' ')}</span><span>${t}</span>`).join('')}</div><div class="acts"><button class="btn alt" data-a="settings">回到設定</button></div>`); },
   sound() { S.sound = !S.sound; ACT.settings(); beep(660); },
-  backup() { save(); sheet('備份與還原', '<p>把下面整段文字複製起來保存。到新手機貼上後,按「還原」。</p><textarea id="bk" rows="6" spellcheck="false" aria-label="備份內容"></textarea><div class="acts"><button class="btn" data-a="copybk">複製備份</button><button class="btn alt" data-a="restore">還原</button></div>'); $('#bk').value = JSON.stringify(S); },
+  backup() { save(); sheet('備份與還原', '<p>把下面整段文字複製起來保存。在另一台手機或電腦貼上後,按「還原」。</p><textarea id="bk" rows="6" spellcheck="false" aria-label="備份內容"></textarea><div class="acts"><button class="btn" data-a="copybk">複製備份</button><button class="btn alt" data-a="restore">還原</button></div>'); $('#bk').value = JSON.stringify(S); },
   copybk() { const t = $('#bk'); t.select(); let ok = false; try { ok = document.execCommand('copy'); } catch (e) { /* 下面會提示 */ } toast(ok ? '已複製備份' : '請長按文字,選擇複製', !ok); },
   restore() { let o; try { o = JSON.parse($('#bk').value); if (!o.items || !Array.isArray(o.grid) || !Array.isArray(o.progs) || !o.progs.every(p => typeof p.src === 'string' && typeof p.name === 'string')) throw 0; } catch (e) { return toast('這段文字不是完整的備份,請重新複製', true); } S = migrate(o); restart(); },
   reset() { sheet('重新開始?', '<p>作物、升級和你寫的程式都會清除,而且無法復原。</p><div class="acts"><button class="btn red" data-a="resetyes">全部清除</button><button class="btn alt" data-a="close">保留進度</button></div>'); },
@@ -470,7 +497,7 @@ let fresh = null, checkAt = 0, asked = false, getting = false;
 function checkUpdate(byHand) { if (!window.Updater || getting) return; asked = byHand; checkAt = Date.now(); if (byHand) toast('正在檢查更新'); Updater.check(); }
 function readInfo(text) { // 檢查內容,格式不對就不理會
   const v = JSON.parse(text), log = v.log.filter(c => c.code > CHANGES[0].code && Array.isArray(c.notes)).map(c => ({ code: c.code, name: String(c.name), notes: c.notes.map(String) }));
-  if (!(v.code > CHANGES[0].code)) return null; if (!/^\d+(\.\d+)+$/.test(v.name) || !/^[0-9a-f]{64}$/.test(v.sha256) || !(v.size > 0) || !log.length) throw new Error('format'); return { name: v.name, sha256: v.sha256, size: v.size, log };
+  if (!(v.code > CHANGES[0].code)) return null; if (PC) Object.assign(v, { sha256: null, size: 0 }, v.win); if (!/^\d+(\.\d+)+$/.test(v.name) || !/^[0-9a-f]{64}$/.test(v.sha256) || !(v.size > 0) || !log.length) throw new Error('format'); return { name: v.name, sha256: v.sha256, size: v.size, log };
 }
 /* 更新後第一次打開:列出上次玩的版本之後更新了什麼。1.5 版以前的存檔沒有記版本,就只列這一版 */
 let news = first || S.ver >= CHANGES[0].code ? null : S.ver ? CHANGES.filter(c => c.code > S.ver) : [CHANGES[0]]; S.ver = CHANGES[0].code;
@@ -482,13 +509,14 @@ function updSheet() {
   const u = fresh; fresh = null; updSheet.u = u;
   sheet(`有新版可以更新:${u.name} 版`, `<p>你現在用的是 ${CHANGES[0].name} 版。更新後,農場進度和程式都會保留。下載大小約 ${u.size < 1e6 ? Math.ceil(u.size / 1e3) + ' KB' : (u.size / 1e6).toFixed(1) + ' MB'}。</p>${u.log.map(c => (u.log.length > 1 ? `<h4>${esc(c.name)} 版</h4>` : '<h4>更新了什麼</h4>') + notes(c)).join('')}<div class="acts"><button class="btn hot" data-a="update">立即更新</button><button class="btn alt" data-a="close">下次再說</button></div>`);
 }
-function runUpdate() { const u = updSheet.u; if (!u || getting) return; getting = true; save(); sheet('正在下載新版', '<div class="load"><i></i></div><p>下載完成後,手機會問你要不要安裝,請按「更新」或「安裝」。</p>'); Updater.install(u.name, u.sha256, u.size); }
+function runUpdate() { const u = updSheet.u; if (!u || getting) return; getting = true; save(); sheet('正在下載新版', `<div class="load"><i></i></div><p>${PC ? '下載完成後,重新打開遊戲就是新版。' : '下載完成後,手機會問你要不要安裝,請按「更新」或「安裝」。'}</p>`); Updater.install(u.name, u.sha256, u.size); }
 /* 下載失敗的原因。認得的用白話說,不認得的照原文顯示,方便回報 */
-const why = t => /UnknownHost|Connect|Timeout|SSL|Socket/i.test(t) ? '連不上下載的網站' : /HTTP/.test(t) ? '下載的網站沒有回應檔案' : /checksum|too large/.test(t) ? '下載的檔案不完整' : /ENOSPC|No space/i.test(t) ? '手機空間不足' : /installer/.test(t) ? '打不開手機的安裝畫面' : '';
-const viaWeb = '<p class="fine">一直裝不起來的話,可以用瀏覽器下載。檔案會放在手機的「下載」資料夾,點開就能安裝,進度會保留。</p><div class="acts"><button class="btn alt" data-a="webdl">用瀏覽器下載</button></div>';
+const why = t => /UnknownHost|Connect|Timeout|SSL|Socket/i.test(t) ? '連不上下載的網站' : /HTTP/.test(t) ? '下載的網站沒有回應檔案' : /checksum|too large/.test(t) ? '下載的檔案不完整' : /ENOSPC|No space/i.test(t) ? `${PC ? '電腦' : '手機'}空間不足` : /installer/.test(t) ? '打不開手機的安裝畫面' : '';
+const viaWeb = `<p class="fine">${PC ? '一直更新不了的話,可以用瀏覽器下載新的程式,打開它就能繼續玩,進度會保留。' : '一直裝不起來的話,可以用瀏覽器下載。檔案會放在手機的「下載」資料夾,點開就能安裝,進度會保留。'}</p><div class="acts"><button class="btn alt" data-a="webdl">用瀏覽器下載</button></div>`;
 window.onUpdater = (kind, text) => {
   if (kind === 'progress') { const b = $('#sheet .load i'); if (b && getting) b.style.width = text + '%'; return; }
   if (kind === 'info') { let u = null, bad = false; try { u = readInfo(text); } catch (e) { bad = true; } if (u) { fresh = u; if (asked) updSheet(); } else if (asked) toast(bad ? '讀不到更新資訊,稍後再試' : `已經是最新的 ${CHANGES[0].name} 版`, bad); asked = false; return; }
+  if (kind === 'ready' && PC) { getting = false; save(); sheet('新版準備好了', '<p>重新打開遊戲就會換成新版,農場進度和程式都會保留。</p><div class="acts"><button class="btn hot" data-a="reopen">重新打開遊戲</button><button class="btn alt" data-a="close">等一下再說</button></div>'); return; }
   if (kind === 'ready') { getting = false; save(); sheet('新版下載好了', '<p>請在手機跳出的畫面按「更新」或「安裝」,裝好後再打開遊戲。</p><p>沒有看到安裝畫面,或不小心關掉了,可以再打開一次。</p><div class="acts"><button class="btn hot" data-a="update">打開安裝畫面</button><button class="btn alt" data-a="close">關閉</button></div>' + viaWeb); return; }
   if (kind === 'allow') { getting = false; sheet('先允許安裝新版', '<p>手機預設不讓遊戲安裝應用程式,要先打開允許,才能更新。</p><p>按下面的按鈕,在手機的設定裡打開「允許這個來源」,再按返回鍵回到遊戲,就會接著更新。</p><p class="fine">有些手機改完設定會關掉遊戲。重新打開,再按一次「立即更新」就可以了。</p><div class="acts"><button class="btn hot" data-a="allow">打開設定</button><button class="btn alt" data-a="close">下次再說</button></div>' + viaWeb); return; }
   if (kind === 'allowed') { runUpdate(); return; }
@@ -504,7 +532,16 @@ function goalSheet() {
 function logSheet() { sheet('執行紀錄', logs.length ? `<div class="logs">${logs.slice(-80).reverse().map(l => `<div class="${l.kind === 'print' ? '' : 'w'}">${l.kind === 'print' ? `<span class="mono">${esc(l.text)}</span>` : `${esc(l.at || `第 ${l.line} 行`)}:${esc(l.text)}`}${l.n > 1 ? `(${l.n} 次)` : ''}${l.hint ? `<small>${esc(l.hint)}</small>` : ''}</div>`).join('')}</div><div class="acts"><button class="btn alt" data-a="clearlog">清空紀錄</button></div>` : `<p>還沒有紀錄。在程式裡寫 <code>${esc({ bk: '說「你好」', py: 'print("你好")', c: 'printf("你好\\n");', cpp: 'cout << "你好" << endl;', rs: 'println!("你好");', js: 'console.log("你好");' }[lang()])}</code>,內容就會出現在這裡。</p>`); }
 function party() { const h = Math.floor(S.stat.time / 3600), m = Math.floor(S.stat.time % 3600 / 60); tune(523, 659, 784, 1047, 784, 1047); sheet('豐年祭開始了!', `<p>全村都來了。你寫的程式養活了整座村子。</p><p>耕種時間 ${h ? h + ' 小時 ' : ''}${m} 分,採收 ${fmt(S.stat.harvests)} 次,飛行 ${fmt(S.stat.moves)} 格。</p><p>農場會繼續營運,可以把剩下的升級買完,或試著寫出更快的程式。</p><div class="acts"><button class="btn hot" data-a="close">回到農場</button></div>`); onClose = () => { show('farm'); for (let i = 0; i < 12; i++) setTimeout(() => scene.burst({ x: Math.floor(Math.random() * g.size), y: Math.floor(Math.random() * g.size) }, Object.values(TIP)[i % 5], 14, 1.8), i * 130); }; }
 document.addEventListener('click', e => { const b = e.target.closest('[data-a]'); if (b && !b.disabled && ACT[b.dataset.a]) ACT[b.dataset.a](b.dataset); });
-addEventListener('keydown', e => { if (e.key === 'Escape' && !$('#sheet').hidden) close(); });
+addEventListener('keydown', e => {
+  if (e.isComposing) return; const c = e.ctrlKey || e.metaKey, k = e.key.toLowerCase(), go = f => { e.preventDefault(); f(); }, open = !$('#sheet').hidden, typing = /^(INPUT|TEXTAREA)$/.test(document.activeElement.tagName);
+  if (k === 'escape') return open ? close() : view !== 'farm' ? show('farm') : undefined;
+  if (k === 'f11' && PC) return go(() => Updater.full()); if (c && k === 's') return go(() => { save(); toast('進度和程式都會自動存檔'); });
+  if (open || sim) return;
+  if (c && k === 'enter') return go(ACT.run); if (k === 'f10') return go(() => { const d = g.runOf(S.cur); ACT[!d ? 'stepstart' : d.run.stepping ? 'next' : 'pause'](); });
+  if (e.altKey && !c && '123'.includes(k)) return go(() => show(['farm', 'codex', 'up'][k - 1]));
+  if (isB() && !typing) { if (k === 'delete' || k === 'backspace') go(() => B.act('del')); else if (c && k === 'z') go(() => B.undo()); else if (c && k === 'd') go(() => B.act('dup')); }
+});
+WIDE.addEventListener('change', () => show(view));
 window.onBack = () => { if (!$('#sheet').hidden) { close(); return true; } if (view !== 'farm') { show('farm'); return true; } return false; }; // Android 返回鍵
 
 /* ---------- 版面:跟著手機鍵盤縮放 ---------- */
