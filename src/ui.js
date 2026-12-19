@@ -387,7 +387,7 @@ const ACT = {
   reset() { sheet('重新開始?', '<p>作物、升級和你寫的程式都會清除,而且無法復原。</p><div class="acts"><button class="btn red" data-a="resetyes">全部清除</button><button class="btn alt" data-a="close">保留進度</button></div>'); },
   resetyes() { S = newState(); restart(); }
 };
-function restart() { leaving = true; g.stopAll(); S.runs = []; S.seen = 0; save(); location.reload(); }
+function restart() { leaving = true; g.stopAll(); S.runs = []; S.seen = 0; S.ver = CHANGES[0].code; save(); location.reload(); }
 function insertCode(code) {
   const [a, b, l] = lineAt(ta.selectionStart); if (!ta.value.trim()) return edit(0, ta.value.length, code + '\n');
   const i = /^ */.exec(l)[0], t = code.split('\n').map(x => x ? i + x : x).join('\n'); if (!l.trim()) edit(a, b, t); else edit(b, b, '\n' + t);
@@ -471,6 +471,12 @@ function readInfo(text) { // 檢查內容,格式不對就不理會
   const v = JSON.parse(text), log = v.log.filter(c => c.code > CHANGES[0].code && Array.isArray(c.notes)).map(c => ({ code: c.code, name: String(c.name), notes: c.notes.map(String) }));
   if (!(v.code > CHANGES[0].code)) return null; if (!/^\d+(\.\d+)+$/.test(v.name) || !/^[0-9a-f]{64}$/.test(v.sha256) || !(v.size > 0) || !log.length) throw new Error('format'); return { name: v.name, sha256: v.sha256, size: v.size, log };
 }
+/* 更新後第一次打開:列出上次玩的版本之後更新了什麼。1.5 版以前的存檔沒有記版本,就只列這一版 */
+let news = first || S.ver >= CHANGES[0].code ? null : S.ver ? CHANGES.filter(c => c.code > S.ver) : [CHANGES[0]]; S.ver = CHANGES[0].code;
+function newsSheet() {
+  const n = news; news = null;
+  sheet(`已更新到 ${CHANGES[0].name} 版`, `<p>農場進度和程式都還在。</p>${n.map(c => (n.length > 1 ? `<h4>${esc(c.name)} 版</h4>` : '<h4>更新了什麼</h4>') + notes(c)).join('')}<div class="acts"><button class="btn hot" data-a="close">繼續耕種</button></div>`);
+}
 function updSheet() {
   const u = fresh; fresh = null; updSheet.u = u;
   sheet(`有新版可以更新:${u.name} 版`, `<p>你現在用的是 ${CHANGES[0].name} 版。更新後,農場進度和程式都會保留。</p>${u.log.map(c => (u.log.length > 1 ? `<h4>${esc(c.name)} 版</h4>` : '<h4>更新了什麼</h4>') + notes(c)).join('')}<div class="acts"><button class="btn hot" data-a="update">立即更新</button><button class="btn alt" data-a="close">下次再說</button></div>`);
@@ -514,7 +520,7 @@ function frame(t) {
   if (view === 'farm' && !document.body.classList.contains('typing')) scene.draw(dt);
   stepUI();
   const d = g.runOf(S.cur), l = d ? d.run.it.line : -1; if (isB()) B.mark('run', l > 0 ? l : -1); if (l !== runLine) { runLine = l; const b = $('#runbar'); b.style.display = l > 0 ? 'block' : 'none'; b.style.top = PT + (l - 1) * LH + 'px'; }
-  acc += dt; if (acc > .12) { acc = 0; if (!S.lang && !first && $('#sheet').hidden) langSheet(true); items(); watchFarm(); if (fresh && $('#sheet').hidden) updSheet(); goal(); if (view === 'up' && $('#sheet').hidden) upgrades(); }
+  acc += dt; if (acc > .12) { acc = 0; if (!S.lang && !first && $('#sheet').hidden) langSheet(true); items(); watchFarm(); if (news && $('#sheet').hidden) newsSheet(); if (fresh && $('#sheet').hidden) updSheet(); goal(); if (view === 'up' && $('#sheet').hidden) upgrades(); }
 }
 ITEMS.forEach(i => icons[i] = Art.icon(i));
 scene = new Art.Scene($('#cv'), g); punct($('#app')); show('farm'); loadProg(); goal(); items(); fit();
