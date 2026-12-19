@@ -479,7 +479,7 @@ function newsSheet() {
 }
 function updSheet() {
   const u = fresh; fresh = null; updSheet.u = u;
-  sheet(`有新版可以更新:${u.name} 版`, `<p>你現在用的是 ${CHANGES[0].name} 版。更新後,農場進度和程式都會保留。</p>${u.log.map(c => (u.log.length > 1 ? `<h4>${esc(c.name)} 版</h4>` : '<h4>更新了什麼</h4>') + notes(c)).join('')}<div class="acts"><button class="btn hot" data-a="update">立即更新</button><button class="btn alt" data-a="close">下次再說</button></div>`);
+  sheet(`有新版可以更新:${u.name} 版`, `<p>你現在用的是 ${CHANGES[0].name} 版。更新後,農場進度和程式都會保留。下載大小約 ${u.size < 1e6 ? Math.ceil(u.size / 1e3) + ' KB' : (u.size / 1e6).toFixed(1) + ' MB'}。</p>${u.log.map(c => (u.log.length > 1 ? `<h4>${esc(c.name)} 版</h4>` : '<h4>更新了什麼</h4>') + notes(c)).join('')}<div class="acts"><button class="btn hot" data-a="update">立即更新</button><button class="btn alt" data-a="close">下次再說</button></div>`);
 }
 function runUpdate() { const u = updSheet.u; if (!u || getting) return; getting = true; save(); sheet('正在下載新版', '<div class="load"><i></i></div><p>下載完成後,手機會問你要不要安裝,請按「更新」或「安裝」。</p>'); Updater.install(u.name, u.sha256, u.size); }
 /* 下載失敗的原因。認得的用白話說,不認得的照原文顯示,方便回報 */
